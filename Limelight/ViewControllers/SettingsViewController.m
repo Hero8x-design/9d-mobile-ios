@@ -17,6 +17,7 @@
 #if TARGET_OS_IOS
 #import "NineDKeyOverlay.h"
 #import "NineDKeyDefaults.h"
+#import "NineDMobile.h"
 #endif
 
 enum {
@@ -35,8 +36,12 @@ enum {
     UIEdgeInsets _lastWindowSafeAreaInsets;
     CGFloat _lastWindowNativeScale;
 #if TARGET_OS_IOS
-    // 9D Mobile: "Show 9D keys" (No / Yes)
+    // 9D Mobile settings (No / Yes)
     UISegmentedControl *_nineDKeysSelector;
+    UISegmentedControl *_nineDAutoStartSelector;
+    UISegmentedControl *_nineDFillSelector;
+    UISegmentedControl *_nineDAutoResolutionSelector;
+    UISegmentedControl *_nineDOnlyGameSelector;
 #endif
 }
 
@@ -366,8 +371,22 @@ static const int bitrateTable[] = {
 }
 
 #if TARGET_OS_IOS
-// 9D Mobile: "Show 9D keys" selector added below the last setting, styled like the others
+// 9D Mobile: the 9D settings, added below the last setting and styled like the others
 - (void) addNineDKeysSetting {
+    _nineDKeysSelector = [self addNineDRowWithTitle:NineDText(@"title_checkbox_show_9d_keys")
+                                                 on:[NineDKeyOverlay isEnabled]];
+    _nineDAutoStartSelector = [self addNineDRowWithTitle:NineDText(@"title_checkbox_9d_auto_start")
+                                                      on:[NineDMobile boolSetting:NineDAutoStartKey]];
+    _nineDFillSelector = [self addNineDRowWithTitle:NineDText(@"title_checkbox_9d_fill_screen")
+                                                 on:[NineDMobile boolSetting:NineDFillScreenKey]];
+    _nineDAutoResolutionSelector = [self addNineDRowWithTitle:NineDText(@"title_checkbox_9d_auto_resolution")
+                                                           on:[NineDMobile boolSetting:NineDAutoResolutionKey]];
+    _nineDOnlyGameSelector = [self addNineDRowWithTitle:NineDText(@"title_checkbox_9d_only_game")
+                                                     on:[NineDMobile boolSetting:NineDOnlyGameKey]];
+}
+
+// One "title + No / Yes" row below the lowest setting
+- (UISegmentedControl *) addNineDRowWithTitle:(NSString *)title on:(BOOL)on {
     UIView *container = self.scrollView != nil ? self.scrollView : self.view;
 
     CGFloat lowestY = 0;
@@ -380,15 +399,20 @@ static const int bitrateTable[] = {
     }
 
     UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
-    label.text = NineDText(@"title_checkbox_show_9d_keys");
+    label.text = title;
     label.font = self.bitrateLabel.font != nil ? self.bitrateLabel.font : [UIFont boldSystemFontOfSize:17];
     label.textColor = self.bitrateLabel.textColor != nil ? self.bitrateLabel.textColor : [UIColor whiteColor];
+    label.adjustsFontSizeToFitWidth = YES;
+    label.minimumScaleFactor = 0.7;
     [label sizeToFit];
     CGFloat labelX = self.bitrateLabel != nil ? self.bitrateLabel.frame.origin.x : 22;
-    label.frame = CGRectMake(labelX, lowestY + 8, MAX(label.frame.size.width, 208.0), label.frame.size.height);
+    UISegmentedControl *styleSource = self.statsOverlaySelector;
+    // Keep long titles inside the settings panel
+    CGFloat maxLabelWidth = styleSource != nil ? MAX(CGRectGetMaxX(styleSource.frame) - labelX, 208.0) : 300.0;
+    label.frame = CGRectMake(labelX, lowestY + 8,
+                             MIN(MAX(label.frame.size.width, 208.0), maxLabelWidth), label.frame.size.height);
 
     UISegmentedControl *selector = [[UISegmentedControl alloc] initWithItems:@[NineDText(@"nd_no"), NineDText(@"nd_yes")]];
-    UISegmentedControl *styleSource = self.statsOverlaySelector;
     if (styleSource != nil) {
         selector.tintColor = styleSource.tintColor;
         selector.selectedSegmentTintColor = styleSource.selectedSegmentTintColor;
@@ -398,11 +422,11 @@ static const int bitrateTable[] = {
     else {
         selector.frame = CGRectMake(16, CGRectGetMaxY(label.frame) + 8, 300, 28);
     }
-    selector.selectedSegmentIndex = [NineDKeyOverlay isEnabled] ? 1 : 0;
+    selector.selectedSegmentIndex = on ? 1 : 0;
 
     [container addSubview:label];
     [container addSubview:selector];
-    _nineDKeysSelector = selector;
+    return selector;
 }
 #endif
 
@@ -712,6 +736,18 @@ static const int bitrateTable[] = {
 #if TARGET_OS_IOS
     if (_nineDKeysSelector != nil) {
         [NineDKeyOverlay setEnabled:[_nineDKeysSelector selectedSegmentIndex] == 1];
+    }
+    if (_nineDAutoStartSelector != nil) {
+        [NineDMobile setBoolSetting:NineDAutoStartKey value:[_nineDAutoStartSelector selectedSegmentIndex] == 1];
+    }
+    if (_nineDFillSelector != nil) {
+        [NineDMobile setBoolSetting:NineDFillScreenKey value:[_nineDFillSelector selectedSegmentIndex] == 1];
+    }
+    if (_nineDAutoResolutionSelector != nil) {
+        [NineDMobile setBoolSetting:NineDAutoResolutionKey value:[_nineDAutoResolutionSelector selectedSegmentIndex] == 1];
+    }
+    if (_nineDOnlyGameSelector != nil) {
+        [NineDMobile setBoolSetting:NineDOnlyGameKey value:[_nineDOnlyGameSelector selectedSegmentIndex] == 1];
     }
 #endif
 }

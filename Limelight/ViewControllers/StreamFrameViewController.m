@@ -26,6 +26,12 @@
 
 #if TARGET_OS_IOS
 #import "NineDKeyOverlay.h"
+#import "NineDKeyDefaults.h"
+#import "NineDMobile.h"
+#import "HttpManager.h"
+#import "HttpResponse.h"
+#import "HttpRequest.h"
+#import "ServerInfoResponse.h"
 #endif
 
 @interface AVDisplayCriteria()
@@ -70,6 +76,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 #endif
 #if TARGET_OS_IOS
     NineDKeyOverlay *_nineDOverlay;
+    // "Quit game" was chosen: the stream is ending on purpose, show no error
+    BOOL _nineDQuitting;
 #endif
 }
 
@@ -107,7 +115,11 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     
     _stageLabel = [[UILabel alloc] init];
     [_stageLabel setUserInteractionEnabled:NO];
+#if TARGET_OS_IOS
+    [_stageLabel setText:[NSString stringWithFormat:NineDText(@"stream_starting"), self.streamConfig.appName]];
+#else
     [_stageLabel setText:[NSString stringWithFormat:@"Starting %@...", self.streamConfig.appName]];
+#endif
     [_stageLabel sizeToFit];
     _stageLabel.textAlignment = NSTextAlignmentCenter;
     _stageLabel.textColor = [UIColor whiteColor];
@@ -130,7 +142,13 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     
     _streamView = [[StreamView alloc] initWithFrame:self.view.frame];
     [_streamView setupStreamView:_controllerSupport interactionDelegate:self config:self.streamConfig];
-    
+#if TARGET_OS_IOS
+    // 9D Mobile: crop the video to fill the whole phone screen (under the notch too)
+    if ([NineDMobile boolSetting:NineDFillScreenKey]) {
+        [_streamView setFillVideo:YES];
+    }
+#endif
+
 #if TARGET_OS_TV
     if (!_menuTapGestureRecognizer || !_menuDoubleTapGestureRecognizer || !_playPauseTapGestureRecognizer) {
         _menuTapGestureRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(controllerPauseButtonPressed:)];
@@ -172,6 +190,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     
 #if TARGET_OS_TV
     [_tipLabel setText:@"Tip: Tap the Play/Pause button on the Apple TV Remote to disconnect from your PC"];
+#elif TARGET_OS_IOS
+    [_tipLabel setText:NineDText(@"stream_tip")];
 #else
     [_tipLabel setText:@"Tip: Swipe from the left edge to disconnect from your PC"];
 #endif
@@ -460,9 +480,15 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         return;
     }
     
+#if TARGET_OS_IOS
+    // 9D Mobile: ask whether to close the game on the PC or just leave
+    Log(LOG_I, @"User swiped: showing the 9D quit dialog");
+    [self nineDShowQuitDialog];
+#else
     Log(LOG_I, @"User swiped to end stream");
-    
+
     [self returnToMainFrame];
+#endif
 }
 #endif
 
@@ -503,6 +529,11 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 
 #if TARGET_OS_IOS
         [self->_nineDOverlay hide];
+
+        if (self->_nineDQuitting) {
+            // Ended on purpose by "Quit game": already going back
+            return;
+        }
 #endif
 
         NSString* title;
@@ -830,6 +861,121 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         return NO;
     }
     return YES;
+}
+
+#pragma mark - 9D Mobile key actions
+
+// Keyboard key (id 121): same as the three-finger tap
+- (void)nineDKeyOverlayToggleKeyboard:(NineDKeyOverlay *)overlay {
+    [_streamView toggleKeyboard];
+}
+
+// Fill key (id 122): crop-to-fill on / off, remembered for the next streams
+- (void)nineDKeyOverlayToggleFill:(NineDKeyOverlay *)overlay {
+    if (_settings.videoScalingMode == VIDEO_SCALING_STRETCH) {
+        // Stretch already fills the screen
+        return;
+    }
+
+    BOOL fill = ![_streamView isFillVideo];
+    [_streamView setFillVideo:fill];
+    [NineDMobile setBoolSetting:NineDFillScreenKey value:fill];
+    [NineDMobile showToast:NineDText(fill ? @"nd_fill_on" : @"nd_fill_off")];
+}
+
+// Exit key (id 123)
+- (void)nineDKeyOverlayRequestQuit:(NineDKeyOverlay *)overlay {
+    [self nineDShowQuitDialog];
+}
+
+// Quit dialog for the exit key and the left-edge swipe
+- (void)nineDShowQuitDialog {
+    if (_nineDQuitting || self.presentedViewController != nil) {
+        return;
+    }
+
+    // Nothing may stay held on the PC while the dialog is up
+    [_nineDOverlay releaseAll];
+
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:NineDText(@"nd_quit_title")
+                                                                   message:nil
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:NineDText(@"nd_quit_game")
+                                              style:UIAlertActionStyleDestructive
+                                            handler:^(UIAlertAction* action) {
+        [self nineDQuitGame];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:NineDText(@"nd_quit_leave")
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction* action) {
+        Log(LOG_I, @"9D: leaving the stream, the game keeps running");
+        [self returnToMainFrame];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:NineDText(@"nd_quit_cancel")
+                                              style:UIAlertActionStyleCancel
+                                            handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+// Stops the stream, then asks the PC to close the game (/cancel) off the main thread
+- (void)nineDQuitGame {
+    if (_nineDQuitting) {
+        return;
+    }
+    _nineDQuitting = YES;
+    Log(LOG_I, @"9D: quitting the game on the PC");
+
+    NSString* address = self.streamConfig.host;
+    unsigned short httpsPort = self.streamConfig.httpsPort;
+    NSData* serverCert = self.streamConfig.serverCert;
+    // Sunshine (negative last version field) knows this client by its real unique id
+    BOOL useTrueUid = [self.streamConfig.appVersion containsString:@".-"];
+
+    [NineDMobile showToast:NineDText(@"nd_quit_closing")];
+
+    // Popping this view controller stops the stream (willMoveToParentViewController:)
+    [self returnToMainFrame];
+
+    // Give the stream a moment to shut down before closing the app on the PC
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
+                   dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        HttpManager* hMan = [[HttpManager alloc] initWithAddress:address
+                                                       httpsPort:httpsPort
+                                                      serverCert:serverCert
+                                                      useTrueUid:useTrueUid];
+        HttpResponse* quitResponse = [[HttpResponse alloc] init];
+        [hMan executeRequestSynchronously:[HttpRequest requestForResponse:quitResponse
+                                                           withUrlRequest:[hMan newQuitAppRequest]]];
+
+        NSString* message = nil;
+        if (quitResponse.statusCode == 200) {
+            // A host can answer OK without closing an app another client started
+            ServerInfoResponse* serverInfoResp = [[ServerInfoResponse alloc] init];
+            [hMan executeRequestSynchronously:[HttpRequest requestForResponse:serverInfoResp
+                                                               withUrlRequest:[hMan newServerInfoRequest:false]
+                                                                fallbackError:401
+                                                              fallbackRequest:[hMan newHttpServerInfoRequest]]];
+            if ([serverInfoResp isStatusOk] && [[serverInfoResp getStringTag:@"state"] hasSuffix:@"_SERVER_BUSY"]) {
+                message = NineDText(@"nd_quit_not_owner");
+            }
+        }
+        else if (quitResponse.statusCode == 599) {
+            message = NineDText(@"nd_quit_not_owner");
+        }
+        else {
+            NSString* reason = quitResponse.statusMessage.length > 0 ?
+                quitResponse.statusMessage : [NSString stringWithFormat:@"%ld", (long)quitResponse.statusCode];
+            message = [NSString stringWithFormat:NineDText(@"nd_quit_failed"), reason];
+        }
+
+        if (message != nil) {
+            Log(LOG_W, @"9D: quit failed: %@", message);
+            [NineDMobile showToast:message];
+        }
+        else {
+            Log(LOG_I, @"9D: game closed on the PC");
+        }
+    });
 }
 #endif
 

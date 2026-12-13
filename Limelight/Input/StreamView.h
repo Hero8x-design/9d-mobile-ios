@@ -34,4 +34,14 @@
 - (void) updateCursorLocation:(CGPoint)location isMouse:(BOOL)isMouse;
 #endif
 
+// Shows / hides the on-screen keyboard (same as the three-finger tap)
+- (void) toggleKeyboard;
+
+#if TARGET_OS_IOS
+// 9D Mobile: crop the video to fill the view (YES) or use the settings' scaling (NO).
+// No effect when the settings use Stretch.
+- (void) setFillVideo:(BOOL)fill;
+- (BOOL) isFillVideo;
+#endif
+
 @end
