@@ -3,7 +3,7 @@
 //  Moonlight
 //
 //  9D Mobile: parser for the launcher's pairing QR code (port of QrPayload.java).
-//  NSURL is not used because the scheme "9dm" starts with a digit.
+//  NSURL is not used because the legacy scheme "9dm" starts with a digit.
 //
 
 #import "NineDQrPayload.h"
@@ -12,7 +12,8 @@
 
 #import "Utils.h"
 
-NSString *const NineDQrScheme = @"9dm";
+NSString *const NineDQrScheme = @"ninedm";
+NSString *const NineDQrLegacyScheme = @"9dm";
 const int NineDQrDefaultPort = 47989;
 
 static const int kSupportedVersion = 1;
@@ -62,6 +63,12 @@ static NSString *javaTrim(NSString *s) {
     return [s substringWithRange:NSMakeRange(start, end - start)];
 }
 
+// True when s starts with prefix, ignoring case
+static BOOL hasPrefixNoCase(NSString *s, NSString *prefix) {
+    return s.length >= prefix.length &&
+        [[s substringToIndex:prefix.length] caseInsensitiveCompare:prefix] == NSOrderedSame;
+}
+
 // Drops ISO control chars (U+0000..U+001F, U+007F..U+009F) like Character.isISOControl
 static NSString *stripControl(NSString *s) {
     NSMutableString *out = [NSMutableString stringWithCapacity:s.length];
@@ -92,11 +99,13 @@ static NSString *stripControl(NSString *s) {
         return nil;
     }
 
-    // Scheme and host are case-insensitive
+    // Scheme and host are case-insensitive; both schemes are accepted
     NSString *prefix = [NSString stringWithFormat:@"%@://pair", NineDQrScheme];
-    if (raw.length < prefix.length ||
-        [[raw substringToIndex:prefix.length] caseInsensitiveCompare:prefix] != NSOrderedSame) {
-        return nil;
+    if (!hasPrefixNoCase(raw, prefix)) {
+        prefix = [NSString stringWithFormat:@"%@://pair", NineDQrLegacyScheme];
+        if (!hasPrefixNoCase(raw, prefix)) {
+            return nil;
+        }
     }
     NSString *rest = [raw substringFromIndex:prefix.length];
     if ([rest hasPrefix:@"/"]) {
@@ -198,6 +207,14 @@ static NSString *stripControl(NSString *s) {
     payload.pcName = name;
     *error = NineDQrErrorNone;
     return payload;
+}
+
++ (BOOL)hasPairingScheme:(NSString *)text {
+    if (text == nil) {
+        return NO;
+    }
+    return hasPrefixNoCase(text, [NineDQrScheme stringByAppendingString:@":"]) ||
+        hasPrefixNoCase(text, [NineDQrLegacyScheme stringByAppendingString:@":"]);
 }
 
 + (BOOL)isLanIPv4:(NSString *)host {

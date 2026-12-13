@@ -14,7 +14,8 @@ PC chạy game và Sunshine, điện thoại nhận hình và gửi thao tác qu
 |---|---|
 | Tên app "9D Mobile", bundle id `online.ninedragons.mobile`, bản 1.1.0 (build 2) | chỉ app iOS; bản tvOS giữ nguyên |
 | Nút phím 9D trên màn hình | kéo thả, đổi cỡ, ẩn/hiện trong Cài đặt |
-| Ghép bằng mã QR (`9dm://pair?...`) | nút **Quét QR** ở màn danh sách PC, hoặc quét bằng app Camera |
+| Ghép bằng mã QR (`ninedm://pair?...` hoặc `9dm://pair?...`) | nút **Quét QR** ở màn danh sách PC (nhận cả 2 kiểu). App Camera chỉ mở được app với `ninedm://` (Apple bắt tên scheme bắt đầu bằng chữ cái) |
+| Chạm để click | mặc định chạm đúng chỗ ngón tay (chạm tuyệt đối), tắt tay cầm ảo; đổi lại được trong Cài đặt |
 | Vào thẳng game | mở app từ biểu tượng → tự vào Cửu Long Tranh Bá trên PC quen |
 | Phủ kín màn | cắt viền cho đầy màn (kể cả tai thỏ), nút ⛶ bật/tắt ngay khi chơi |
 | Tự chọn độ phân giải | 1080p nếu màn ≥ 1920 điểm ảnh, không thì 720p, 60 FPS |
@@ -118,7 +119,9 @@ the PC runs the game and Sunshine, the phone shows the video and sends input ove
 
 - App name "9D Mobile", bundle id `online.ninedragons.mobile`, version 1.1.0 (build 2), iOS app only (tvOS unchanged).
 - On-screen 9D keys (move, resize, show/hide in Settings).
-- QR pairing (`9dm://pair?...`): **Scan QR** button on the PC list, or scan with the Camera app.
+- QR pairing (`ninedm://pair?...` or `9dm://pair?...`): **Scan QR** button on the PC list (both forms). The Camera app
+  can open the app only for `ninedm://` (Apple requires a scheme that starts with a letter).
+- Touch: by default a tap clicks where the finger is (absolute touch) and the on-screen gamepad is off; both can be changed in Settings.
 - Auto start: opening the app from its icon starts Cửu Long Tranh Bá on the usual PC.
 - Fill screen (crop to fill, also under the notch), toggled live with the ⛶ key.
 - Automatic resolution: 1080p when the screen has ≥ 1920 pixels on its long side, else 720p, 60 FPS.

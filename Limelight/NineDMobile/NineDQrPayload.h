@@ -4,15 +4,17 @@
 //
 //  9D Mobile: pairing data from the QR code shown by the 9D launcher (contract v1):
 //    9dm://pair?v=1&h=<ip1>[,<ip2>,<ip3>]&p=<httpPort>&pin=<4 digits>&n=<url-escaped PC name>
-//  Same rules as the Android QrPayload.java.
+//  Same rules as the Android QrPayload.java. "ninedm://pair?..." is accepted too:
+//  it is the scheme registered in Info.plist (a scheme must start with a letter).
 //
 
 #import <Foundation/Foundation.h>
 
 #if TARGET_OS_IOS
 
-FOUNDATION_EXPORT NSString *const NineDQrScheme;   // "9dm"
-FOUNDATION_EXPORT const int NineDQrDefaultPort;    // 47989
+FOUNDATION_EXPORT NSString *const NineDQrScheme;        // "ninedm" (registered URL scheme)
+FOUNDATION_EXPORT NSString *const NineDQrLegacyScheme;  // "9dm" (launcher QR text, contract v1)
+FOUNDATION_EXPORT const int NineDQrDefaultPort;         // 47989
 
 typedef NS_ENUM(NSInteger, NineDQrError) {
     NineDQrErrorNone = 0,
@@ -33,6 +35,9 @@ typedef NS_ENUM(NSInteger, NineDQrError) {
 
 // nil when the text is not a valid code; error (optional) tells why
 + (instancetype)parse:(NSString *)raw error:(NineDQrError *)error;
+
+// True when the text starts with "ninedm:" or "9dm:" (case-insensitive); no other checks
++ (BOOL)hasPairingScheme:(NSString *)text;
 
 // True for a dotted IPv4 literal in 10/8, 172.16/12, 192.168/16, 100.64/10 or 169.254/16
 + (BOOL)isLanIPv4:(NSString *)host;

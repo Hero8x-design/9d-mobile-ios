@@ -9,6 +9,7 @@
 #import "DataManager.h"
 #import "TemporaryApp.h"
 #import "TemporarySettings.h"
+#import "OnScreenControls.h"
 
 @implementation DataManager {
     NSManagedObjectContext *_managedObjectContext;
@@ -155,7 +156,14 @@
         // create a new settings object with the default values
         NSEntityDescription* entity = [NSEntityDescription entityForName:@"Settings" inManagedObjectContext:_managedObjectContext];
         Settings* settings = [[Settings alloc] initWithEntity:entity insertIntoManagedObjectContext:_managedObjectContext];
-        
+
+#if TARGET_OS_IOS
+        // 9D Mobile: tap where the finger is and no virtual gamepad, like the Android app.
+        // Only for a new settings record, so a choice made in Settings is kept.
+        settings.absoluteTouchMode = YES;
+        settings.onscreenControls = [NSNumber numberWithInteger:OnScreenControlsLevelOff];
+#endif
+
         return settings;
     } else {
         // we should only ever have 1 settings object stored

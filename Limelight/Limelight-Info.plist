@@ -33,7 +33,7 @@
 			<string>Viewer</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>9dm</string>
+				<string>ninedm</string>
 			</array>
 		</dict>
 	</array>

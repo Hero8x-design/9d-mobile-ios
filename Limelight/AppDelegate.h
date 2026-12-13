@@ -14,7 +14,7 @@
 @property (strong, nonatomic) NSString *pcUuidToLoad;
 @property (strong, nonatomic) void (^shortcutCompletionHandler)(BOOL);
 
-// 9D Mobile: 9dm://pair link waiting for the PC list screen, or nil
+// 9D Mobile: ninedm:// (or 9dm://) pair link waiting for the PC list screen, or nil
 @property (strong, nonatomic) NSString *nineDPendingQrLink;
 // 9D Mobile: the app was opened by a link or a shortcut, not from its icon (no auto start)
 @property (nonatomic) BOOL nineDOpenedWithAction;

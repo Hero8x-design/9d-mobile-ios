@@ -1988,7 +1988,7 @@ static NSMutableSet* hostList;
     }];
 }
 
-// A 9dm://pair link opened the app (Camera app scan): handle it when we are on screen and idle
+// A ninedm://pair link opened the app (Camera app scan): handle it when we are on screen and idle
 - (void) nineDHandlePendingQrLink {
     AppDelegate* appDelegate = (AppDelegate*)[UIApplication sharedApplication].delegate;
     if (appDelegate.nineDPendingQrLink == nil || self.view.window == nil || _background) {

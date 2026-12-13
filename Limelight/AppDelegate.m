@@ -7,6 +7,7 @@
 //
 
 #import "AppDelegate.h"
+#import "NineDQrPayload.h"
 
 #include "Limelight.h"
 
@@ -260,13 +261,13 @@ static void liLogMessage(const char* format, ...)
 #endif
 
 #if TARGET_OS_IOS
-// 9D Mobile: keeps the last 9dm:// link for the PC list screen
+// 9D Mobile: keeps the last ninedm:// (or 9dm://) link for the PC list screen
 - (void)nineDTakeUrlContexts:(NSSet<UIOpenURLContext *> *)URLContexts post:(BOOL)post {
     NSString* link = nil;
     for (UIOpenURLContext* context in URLContexts) {
         // Compare the text: "9dm" starts with a digit, so NSURL may not see it as a scheme
         NSString* text = context.URL.absoluteString;
-        if (text.length > 4 && [[text substringToIndex:4] caseInsensitiveCompare:@"9dm:"] == NSOrderedSame) {
+        if ([NineDQrPayload hasPairingScheme:text]) {
             link = text;
         }
     }
