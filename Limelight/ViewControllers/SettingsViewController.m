@@ -14,6 +14,11 @@
 #import <VideoToolbox/VideoToolbox.h>
 #import <AVFoundation/AVFoundation.h>
 
+#if TARGET_OS_IOS
+#import "NineDKeyOverlay.h"
+#import "NineDKeyDefaults.h"
+#endif
+
 enum {
     RESOLUTION_TABLE_SIZE = 7,
     RESOLUTION_TABLE_SAFE_AREA_INDEX = 4,
@@ -29,6 +34,10 @@ enum {
     CGSize _lastWindowSize;
     UIEdgeInsets _lastWindowSafeAreaInsets;
     CGFloat _lastWindowNativeScale;
+#if TARGET_OS_IOS
+    // 9D Mobile: "Show 9D keys" (No / Yes)
+    UISegmentedControl *_nineDKeysSelector;
+#endif
 }
 
 @dynamic overrideUserInterfaceStyle;
@@ -351,7 +360,51 @@ static const int bitrateTable[] = {
     [self.bitrateSlider addTarget:self action:@selector(bitrateSliderMoved) forControlEvents:UIControlEventValueChanged];
     [self updateBitrateText];
     [self updateResolutionDisplayViewText];
+#if TARGET_OS_IOS
+    [self addNineDKeysSetting];
+#endif
 }
+
+#if TARGET_OS_IOS
+// 9D Mobile: "Show 9D keys" selector added below the last setting, styled like the others
+- (void) addNineDKeysSetting {
+    UIView *container = self.scrollView != nil ? self.scrollView : self.view;
+
+    CGFloat lowestY = 0;
+    for (UIView *view in container.subviews) {
+        if ([view isKindOfClass:[UILabel class]] ||
+            [view isKindOfClass:[UISegmentedControl class]] ||
+            [view isKindOfClass:[UISlider class]]) {
+            lowestY = MAX(lowestY, CGRectGetMaxY(view.frame));
+        }
+    }
+
+    UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
+    label.text = NineDText(@"title_checkbox_show_9d_keys");
+    label.font = self.bitrateLabel.font != nil ? self.bitrateLabel.font : [UIFont boldSystemFontOfSize:17];
+    label.textColor = self.bitrateLabel.textColor != nil ? self.bitrateLabel.textColor : [UIColor whiteColor];
+    [label sizeToFit];
+    CGFloat labelX = self.bitrateLabel != nil ? self.bitrateLabel.frame.origin.x : 22;
+    label.frame = CGRectMake(labelX, lowestY + 8, MAX(label.frame.size.width, 208.0), label.frame.size.height);
+
+    UISegmentedControl *selector = [[UISegmentedControl alloc] initWithItems:@[NineDText(@"nd_no"), NineDText(@"nd_yes")]];
+    UISegmentedControl *styleSource = self.statsOverlaySelector;
+    if (styleSource != nil) {
+        selector.tintColor = styleSource.tintColor;
+        selector.selectedSegmentTintColor = styleSource.selectedSegmentTintColor;
+        selector.frame = CGRectMake(styleSource.frame.origin.x, CGRectGetMaxY(label.frame) + 8,
+                                    styleSource.frame.size.width, styleSource.frame.size.height);
+    }
+    else {
+        selector.frame = CGRectMake(16, CGRectGetMaxY(label.frame) + 8, 300, 28);
+    }
+    selector.selectedSegmentIndex = [NineDKeyOverlay isEnabled] ? 1 : 0;
+
+    [container addSubview:label];
+    [container addSubview:selector];
+    _nineDKeysSelector = selector;
+}
+#endif
 
 - (void) touchModeChanged {
     // Disable on-screen controls in absolute touch mode
@@ -656,6 +709,11 @@ static const int bitrateTable[] = {
                    absoluteTouchMode:absoluteTouchMode
                         statsOverlay:statsOverlay
                     videoScalingMode:videoScalingMode];
+#if TARGET_OS_IOS
+    if (_nineDKeysSelector != nil) {
+        [NineDKeyOverlay setEnabled:[_nineDKeysSelector selectedSegmentIndex] == 1];
+    }
+#endif
 }
 
 - (void)didReceiveMemoryWarning {

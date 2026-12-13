@@ -38,6 +38,13 @@
     return self;
 }
 
+// 9D Mobile: the fingers on the stream itself. Fingers held on the on-screen
+// 9D keys (another view) must not turn a tap into a multi-finger gesture.
+- (NSSet *)streamTouches:(UIEvent *)event {
+    NSSet *touches = [event touchesForView:view];
+    return touches != nil ? touches : [NSSet set];
+}
+
 - (void)onLongPressStart:(NSTimer*)timer {
     // Raise the left click and start a right click
     LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);
@@ -46,7 +53,7 @@
 
 - (void)touchesBegan:(NSSet *)touches withEvent:(UIEvent *)event {
     // Ignore touch down events with more than one finger
-    if ([[event allTouches] count] > 1) {
+    if ([[self streamTouches:event] count] > 1) {
         return;
     }
     
@@ -76,7 +83,7 @@
 
 - (void)touchesMoved:(NSSet *)touches withEvent:(UIEvent *)event {
     // Ignore touch move events with more than one finger
-    if ([[event allTouches] count] > 1) {
+    if ([[self streamTouches:event] count] > 1) {
         return;
     }
     
@@ -95,7 +102,7 @@
 
 - (void)touchesEnded:(NSSet *)touches withEvent:(UIEvent *)event {
     // Only fire this logic if all touches have ended
-    if ([[event allTouches] count] == [touches count]) {
+    if ([[self streamTouches:event] count] == [touches count]) {
         // Cancel the long press timer
         [longPressTimer invalidate];
         longPressTimer = nil;

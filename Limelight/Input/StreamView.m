@@ -389,8 +389,14 @@
         // activation of one or two finger gestures when a three finger gesture
         // is triggered.
         [touchHandler touchesBegan:touches withEvent:event];
-        
-        if ([[event allTouches] count] == 3) {
+
+#if TARGET_OS_TV
+        NSUInteger streamTouchCount = [[event allTouches] count];
+#else
+        // 9D Mobile: fingers held on the on-screen 9D keys do not count
+        NSUInteger streamTouchCount = [[event touchesForView:self] count];
+#endif
+        if (streamTouchCount == 3) {
             if (isInputingText) {
                 Log(LOG_D, @"Closing the keyboard");
                 [keyInputField resignFirstResponder];

@@ -24,11 +24,21 @@
 #import <AVKit/UIWindow.h>
 #endif
 
+#if TARGET_OS_IOS
+#import "NineDKeyOverlay.h"
+#endif
+
 @interface AVDisplayCriteria()
 @property(readonly) int videoDynamicRange;
 @property(readonly, nonatomic) float refreshRate;
 - (id)initWithRefreshRate:(float)arg1 videoDynamicRange:(int)arg2;
 @end
+
+#if TARGET_OS_IOS
+// 9D Mobile: on-screen 9D keys (the NineDKeyOverlayDelegate methods are all optional)
+@interface StreamFrameViewController () <UIGestureRecognizerDelegate, NineDKeyOverlayDelegate>
+@end
+#endif
 
 #if !TARGET_OS_TV
 // How far a swipe from the left edge must go to end the stream. Taps and short
@@ -57,6 +67,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     
 #if !TARGET_OS_TV
     UIScreenEdgePanGestureRecognizer *_exitSwipeRecognizer;
+#endif
+#if TARGET_OS_IOS
+    NineDKeyOverlay *_nineDOverlay;
 #endif
 }
 
@@ -146,7 +159,11 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     
     _exitSwipeRecognizer.delaysTouchesBegan = NO;
     _exitSwipeRecognizer.delaysTouchesEnded = NO;
-    
+#if TARGET_OS_IOS
+    // 9D Mobile: swipes that start on a 9D key are ignored (see shouldReceiveTouch)
+    _exitSwipeRecognizer.delegate = self;
+#endif
+
     [self.view addGestureRecognizer:_exitSwipeRecognizer];
 #endif
     
@@ -222,6 +239,16 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     [self.view addSubview:_stageLabel];
     [self.view addSubview:_spinner];
     [self.view addSubview:_tipLabel];
+
+#if TARGET_OS_IOS
+    // 9D Mobile: on-screen 9D keys above the stream, shown once the stream starts.
+    // Touches on a key stay on the key; all other touches reach the stream.
+    if ([NineDKeyOverlay isEnabled]) {
+        _nineDOverlay = [[NineDKeyOverlay alloc] initWithFrame:self.view.bounds];
+        _nineDOverlay.delegate = self;
+        [self.view addSubview:_nineDOverlay];
+    }
+#endif
 }
 
 - (void)viewDidLayoutSubviews {
@@ -249,6 +276,15 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     if (_overlayView != nil) {
         _overlayView.center = CGPointMake(bounds.size.width / 2, _overlayView.frame.size.height / 2);
     }
+#if TARGET_OS_IOS
+    if (_nineDOverlay != nil) {
+        // Keep the 9D keys out of the notch and home indicator areas
+        CGRect keysFrame = UIEdgeInsetsInsetRect(bounds, self.view.safeAreaInsets);
+        if (!CGRectEqualToRect(_nineDOverlay.frame, keysFrame)) {
+            _nineDOverlay.frame = keysFrame;
+        }
+    }
+#endif
 }
 
 - (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {
@@ -258,6 +294,10 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 - (void)willMoveToParentViewController:(UIViewController *)parent {
     // Only cleanup when we're being destroyed
     if (parent == nil) {
+#if TARGET_OS_IOS
+        // Release held 9D keys while the connection can still send them
+        [_nineDOverlay destroy];
+#endif
         [_controllerSupport cleanup];
         [UIApplication sharedApplication].idleTimerDisabled = NO;
         [_streamMan stopStream];
@@ -346,6 +386,10 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 }
 
 - (void) returnToMainFrame {
+#if TARGET_OS_IOS
+    [_nineDOverlay hide];
+#endif
+
     // Reset display mode back to default
     [self updatePreferredDisplayMode:NO];
     
@@ -360,6 +404,11 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     if (_inactivityTimer != nil) {
         [_inactivityTimer invalidate];
     }
+
+#if TARGET_OS_IOS
+    // No 9D key may stay down on the PC while we are not in front
+    [_nineDOverlay releaseAll];
+#endif
     
 #if !TARGET_OS_TV
     // Terminate the stream if the app is inactive for 60 seconds
@@ -426,7 +475,10 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         self->_tipLabel.hidden = YES;
         
         [self->_streamView showOnScreenControls];
-        
+#if TARGET_OS_IOS
+        [self->_nineDOverlay show];
+#endif
+
         [self->_controllerSupport connectionEstablished];
         
         if (self->_settings.statsOverlay) {
@@ -448,7 +500,11 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     dispatch_async(dispatch_get_main_queue(), ^{
         // Allow the display to go to sleep now
         [UIApplication sharedApplication].idleTimerDisabled = NO;
-        
+
+#if TARGET_OS_IOS
+        [self->_nineDOverlay hide];
+#endif
+
         NSString* title;
         NSString* message;
         
@@ -763,6 +819,17 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     // GCMouse is horribly broken on iOS 14.0 for certain mice. Only lock
     // the cursor if there is a GCMouse present.
     return [GCMouse mice].count > 0;
+}
+#endif
+
+#if TARGET_OS_IOS
+// 9D Mobile: a swipe that starts on a 9D key (like the camera stick near the
+// left edge) must not end the stream
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
+    if (_nineDOverlay != nil && touch.view != nil && [touch.view isDescendantOfView:_nineDOverlay]) {
+        return NO;
+    }
+    return YES;
 }
 #endif
 

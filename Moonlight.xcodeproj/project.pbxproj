@@ -30,6 +30,10 @@
 		98882A0E2AF60FA300C5A11C /* libavutil.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 98882A092AF60F9000C5A11C /* libavutil.a */; };
 		988FCD41293B091B003050E2 /* KeyboardInputField.m in Sources */ = {isa = PBXBuildFile; fileRef = 988FCD40293B091B003050E2 /* KeyboardInputField.m */; };
 		988FCD42293B091B003050E2 /* KeyboardInputField.m in Sources */ = {isa = PBXBuildFile; fileRef = 988FCD40293B091B003050E2 /* KeyboardInputField.m */; };
+		9D9D0001000000000000B002 /* NineDKeySpec.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0001000000000000A002 /* NineDKeySpec.m */; };
+		9D9D0001000000000000B004 /* NineDKeyDefaults.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0001000000000000A004 /* NineDKeyDefaults.m */; };
+		9D9D0001000000000000B006 /* NineDKeyView.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0001000000000000A006 /* NineDKeyView.m */; };
+		9D9D0001000000000000B008 /* NineDKeyOverlay.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0001000000000000A008 /* NineDKeyOverlay.m */; };
 		9890CF6B203B7EE1006C4B06 /* libxml2.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 9890CF6A203B7EE1006C4B06 /* libxml2.tbd */; };
 		9897B6A1221260EF00966419 /* Controller.m in Sources */ = {isa = PBXBuildFile; fileRef = 9897B6A0221260EF00966419 /* Controller.m */; };
 		9897B6A62212732C00966419 /* Controller.m in Sources */ = {isa = PBXBuildFile; fileRef = 9897B6A0221260EF00966419 /* Controller.m */; };
@@ -228,6 +232,14 @@
 		98882A0B2AF60F9000C5A11C /* libavformat.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libavformat.a; path = libs/FFmpeg/lib/tvOS/libavformat.a; sourceTree = "<group>"; };
 		988FCD3F293B091B003050E2 /* KeyboardInputField.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = KeyboardInputField.h; sourceTree = "<group>"; };
 		988FCD40293B091B003050E2 /* KeyboardInputField.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = KeyboardInputField.m; sourceTree = "<group>"; };
+		9D9D0001000000000000A001 /* NineDKeySpec.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NineDKeySpec.h; sourceTree = "<group>"; };
+		9D9D0001000000000000A002 /* NineDKeySpec.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDKeySpec.m; sourceTree = "<group>"; };
+		9D9D0001000000000000A003 /* NineDKeyDefaults.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NineDKeyDefaults.h; sourceTree = "<group>"; };
+		9D9D0001000000000000A004 /* NineDKeyDefaults.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDKeyDefaults.m; sourceTree = "<group>"; };
+		9D9D0001000000000000A005 /* NineDKeyView.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NineDKeyView.h; sourceTree = "<group>"; };
+		9D9D0001000000000000A006 /* NineDKeyView.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDKeyView.m; sourceTree = "<group>"; };
+		9D9D0001000000000000A007 /* NineDKeyOverlay.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NineDKeyOverlay.h; sourceTree = "<group>"; };
+		9D9D0001000000000000A008 /* NineDKeyOverlay.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDKeyOverlay.m; sourceTree = "<group>"; };
 		9890CF6A203B7EE1006C4B06 /* libxml2.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libxml2.tbd; path = usr/lib/libxml2.tbd; sourceTree = SDKROOT; };
 		A10000202F00000100000001 /* libexpat.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libexpat.a; sourceTree = "<group>"; };
 		A10000232F00000100000001 /* expat.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = expat.h; sourceTree = "<group>"; };
@@ -541,8 +553,24 @@
 				9819CC21254F180F008A7C8E /* AbsoluteTouchHandler.m */,
 				988FCD3F293B091B003050E2 /* KeyboardInputField.h */,
 				988FCD40293B091B003050E2 /* KeyboardInputField.m */,
+				9D9D0001000000000000A010 /* NineDKeys */,
 			);
 			path = Input;
+			sourceTree = "<group>";
+		};
+		9D9D0001000000000000A010 /* NineDKeys */ = {
+			isa = PBXGroup;
+			children = (
+				9D9D0001000000000000A001 /* NineDKeySpec.h */,
+				9D9D0001000000000000A002 /* NineDKeySpec.m */,
+				9D9D0001000000000000A003 /* NineDKeyDefaults.h */,
+				9D9D0001000000000000A004 /* NineDKeyDefaults.m */,
+				9D9D0001000000000000A005 /* NineDKeyView.h */,
+				9D9D0001000000000000A006 /* NineDKeyView.m */,
+				9D9D0001000000000000A007 /* NineDKeyOverlay.h */,
+				9D9D0001000000000000A008 /* NineDKeyOverlay.m */,
+			);
+			path = NineDKeys;
 			sourceTree = "<group>";
 		};
 		FB89460E19F646E200339C8A /* Network */ = {
@@ -984,6 +1012,10 @@
 				FB9AFD3A1A7E05CE00872C98 /* ServerInfoResponse.m in Sources */,
 				FB89463119F646E200339C8A /* StreamManager.m in Sources */,
 				988FCD41293B091B003050E2 /* KeyboardInputField.m in Sources */,
+				9D9D0001000000000000B002 /* NineDKeySpec.m in Sources */,
+				9D9D0001000000000000B004 /* NineDKeyDefaults.m in Sources */,
+				9D9D0001000000000000B006 /* NineDKeyView.m in Sources */,
+				9D9D0001000000000000B008 /* NineDKeyOverlay.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

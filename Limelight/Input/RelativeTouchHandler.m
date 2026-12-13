@@ -46,6 +46,17 @@ static const int REFERENCE_HEIGHT = 720;
     return self;
 }
 
+// 9D Mobile: the fingers on the stream itself. Fingers held on the on-screen
+// 9D keys (another view) must not turn a tap into a multi-finger gesture.
+- (NSSet *)streamTouches:(UIEvent *)event {
+#if TARGET_OS_TV
+    return [event allTouches];
+#else
+    NSSet *touches = [event touchesForView:view];
+    return touches != nil ? touches : [NSSet set];
+#endif
+}
+
 - (BOOL)isConfirmedMove:(CGPoint)currentPoint from:(CGPoint)originalPoint {
     // Movements of greater than 5 pixels are considered confirmed
     return hypotf(originalPoint.x - currentPoint.x, originalPoint.y - currentPoint.y) >= 5;
@@ -60,9 +71,9 @@ static const int REFERENCE_HEIGHT = 720;
 
 - (void)touchesBegan:(NSSet *)touches withEvent:(UIEvent *)event {
     touchMoved = false;
-    peakTouchCount = [[event allTouches] count];
-    if ([[event allTouches] count] == 1) {
-        UITouch *touch = [[event allTouches] anyObject];
+    peakTouchCount = [[self streamTouches:event] count];
+    if ([[self streamTouches:event] count] == 1) {
+        UITouch *touch = [[self streamTouches:event] anyObject];
         originalLocation = touchLocation = [touch locationInView:view];
         if (!isDragging) {
             dragTimer = [NSTimer scheduledTimerWithTimeInterval:0.650
@@ -72,17 +83,17 @@ static const int REFERENCE_HEIGHT = 720;
                                                     repeats:NO];
         }
     }
-    else if ([[event allTouches] count] == 2) {
-        CGPoint firstLocation = [[[[event allTouches] allObjects] objectAtIndex:0] locationInView:view];
-        CGPoint secondLocation = [[[[event allTouches] allObjects] objectAtIndex:1] locationInView:view];
+    else if ([[self streamTouches:event] count] == 2) {
+        CGPoint firstLocation = [[[[self streamTouches:event] allObjects] objectAtIndex:0] locationInView:view];
+        CGPoint secondLocation = [[[[self streamTouches:event] allObjects] objectAtIndex:1] locationInView:view];
         
         originalLocation = touchLocation = CGPointMake((firstLocation.x + secondLocation.x) / 2, (firstLocation.y + secondLocation.y) / 2);
     }
 }
 
 - (void)touchesMoved:(NSSet *)touches withEvent:(UIEvent *)event {
-    if ([[event allTouches] count] == 1) {
-        UITouch *touch = [[event allTouches] anyObject];
+    if ([[self streamTouches:event] count] == 1) {
+        UITouch *touch = [[self streamTouches:event] anyObject];
         CGPoint currentLocation = [touch locationInView:view];
         
         if (touchLocation.x != currentLocation.x ||
@@ -102,9 +113,9 @@ static const int REFERENCE_HEIGHT = 720;
                 }
             }
         }
-    } else if ([[event allTouches] count] == 2) {
-        CGPoint firstLocation = [[[[event allTouches] allObjects] objectAtIndex:0] locationInView:view];
-        CGPoint secondLocation = [[[[event allTouches] allObjects] objectAtIndex:1] locationInView:view];
+    } else if ([[self streamTouches:event] count] == 2) {
+        CGPoint firstLocation = [[[[self streamTouches:event] allObjects] objectAtIndex:0] locationInView:view];
+        CGPoint secondLocation = [[[[self streamTouches:event] allObjects] objectAtIndex:1] locationInView:view];
         
         CGPoint avgLocation = CGPointMake((firstLocation.x + secondLocation.x) / 2, (firstLocation.y + secondLocation.y) / 2);
         if (touchLocation.y != avgLocation.y) {
@@ -158,9 +169,9 @@ static const int REFERENCE_HEIGHT = 720;
     // We we're moving from 2+ touches to 1. Synchronize the current position
     // of the active finger so we don't jump unexpectedly on the next touchesMoved
     // callback when finger 1 switches on us.
-    if ([[event allTouches] count] - [touches count] == 1) {
-        NSMutableSet *activeSet = [[NSMutableSet alloc] initWithCapacity:[[event allTouches] count]];
-        [activeSet unionSet:[event allTouches]];
+    if ([[self streamTouches:event] count] - [touches count] == 1) {
+        NSMutableSet *activeSet = [[NSMutableSet alloc] initWithCapacity:[[self streamTouches:event] count]];
+        [activeSet unionSet:[self streamTouches:event]];
         [activeSet minusSet:touches];
         touchLocation = [[activeSet anyObject] locationInView:view];
         

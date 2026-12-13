@@ -1,0 +1,287 @@
+//
+//  NineDKeyDefaults.m
+//  Moonlight
+//
+//  9D Mobile: default layout of the on-screen 9D keys (landscape).
+//  Values come from the design table: x, y in % of the overlay width/height
+//  (top-left corner), s = diameter in % of the overlay height.
+//  Same layout and ids as the Android app (NineDKeyDefaults.java).
+//
+
+#import "NineDKeyDefaults.h"
+
+#if TARGET_OS_IOS
+
+#include <Limelight.h>
+
+// Size of the small menu keys (fraction of the overlay height)
+static const CGFloat MENU_KEY_SIZE = 0.08;
+// x of the edit key, line spacing of the menu rows, right edge of the menu area (all in %)
+static const CGFloat EDIT_X = 24.0;
+static const CGFloat MENU_LINE_STEP = 10.0;
+static const CGFloat MENU_RIGHT_LIMIT = 91.0;
+
+UIColor *NineDColor(uint32_t rgb, CGFloat alpha) {
+    return [UIColor colorWithRed:((rgb >> 16) & 0xFF) / 255.0
+                           green:((rgb >> 8) & 0xFF) / 255.0
+                            blue:(rgb & 0xFF) / 255.0
+                           alpha:alpha];
+}
+
+static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
+    return @{
+        @"nd_key_esc": @"Close",
+        @"nd_key_chat": @"Chat",
+        @"nd_key_camera": @"Camera",
+        @"nd_key_zoom_in": @"Near",
+        @"nd_key_zoom_out": @"Far",
+        @"nd_key_pickup": @"Pick up",
+        @"nd_key_attack": @"Attack",
+        @"nd_key_pk_mode": @"PK/Peace",
+        @"nd_key_qinggong": @"Leap",
+        @"nd_key_auto": @"Auto",
+        @"nd_key_bag": @"Bag",
+        @"nd_key_character": @"Char",
+        @"nd_key_skills": @"Skills",
+        @"nd_key_mastery": @"Mastery",
+        @"nd_key_quests": @"Quests",
+        @"nd_key_life_skill": @"Life",
+        @"nd_key_minimap": @"Minimap",
+        @"nd_key_map": @"Map",
+        @"nd_key_events": @"Events",
+        @"nd_key_auto_set": @"Auto set",
+        @"nd_key_auto_run": @"Run auto",
+        @"nd_key_auto_config": @"Auto cfg",
+        @"nd_key_meditate": @"Meditate",
+        @"nd_key_swap_weapon": @"Swap wpn",
+        @"nd_key_teleport": @"Teleport",
+        @"nd_key_buff": @"Buff",
+        @"nd_key_community": @"Social",
+        @"nd_key_hide_ui": @"Hide UI",
+        @"nd_key_quit_game": @"Quit game",
+        @"nd_key_bar_swap": @"Bar swap",
+        @"nd_key_keyboard": @"Keys",
+        @"nd_key_fill": @"Fill",
+        @"nd_key_exit": @"Exit",
+
+        @"nd_edit_hint": @"Drag a key to move it, drag its corner to resize it",
+        @"nd_edit_done": @"Done",
+        @"nd_edit_reset": @"Default",
+        @"nd_edit_saved": @"Key positions saved",
+        @"toast_reset_9d_keys_success": @"9D keys reset to default",
+
+        @"title_checkbox_show_9d_keys": @"Show 9D keys",
+        @"summary_checkbox_show_9d_keys": @"Show shortcut keys for Cửu Long Tranh Bá (bag, skills, camera…) while streaming",
+        @"title_9d_keys_opacity": @"9D key opacity",
+        @"nd_no": @"No",
+        @"nd_yes": @"Yes",
+
+        @"nd_quit_title": @"Leave the game?",
+        @"nd_quit_game": @"Quit game (close it on the PC)",
+        @"nd_quit_leave": @"Leave for now (keep it running)",
+        @"nd_quit_cancel": @"Cancel",
+        @"nd_quit_closing": @"Closing the game on the PC…",
+        @"nd_quit_not_owner": @"This game was started by another device, so it cannot be closed from here. Close it on the PC.",
+        @"nd_quit_failed": @"Could not close the game on the PC: %@",
+    };
+}
+
+static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
+    return @{
+        @"nd_key_esc": @"Thoát",
+        @"nd_key_chat": @"Chat",
+        @"nd_key_camera": @"Camera",
+        @"nd_key_zoom_in": @"Gần",
+        @"nd_key_zoom_out": @"Xa",
+        @"nd_key_pickup": @"Nhặt",
+        @"nd_key_attack": @"Đánh",
+        @"nd_key_pk_mode": @"Chiến/Hòa",
+        @"nd_key_qinggong": @"K.Công",
+        @"nd_key_auto": @"Auto",
+        @"nd_key_bag": @"Túi",
+        @"nd_key_character": @"N.Vật",
+        @"nd_key_skills": @"K.Năng",
+        @"nd_key_mastery": @"Ngộ ý",
+        @"nd_key_quests": @"N.Vụ",
+        @"nd_key_life_skill": @"K.N.Sống",
+        @"nd_key_minimap": @"B.Đồ nhỏ",
+        @"nd_key_map": @"B.Đồ",
+        @"nd_key_events": @"S.Kiện",
+        @"nd_key_auto_set": @"B.Auto",
+        @"nd_key_auto_run": @"Chạy Auto",
+        @"nd_key_auto_config": @"C.Đặt Auto",
+        @"nd_key_meditate": @"Thiền",
+        @"nd_key_swap_weapon": @"Đổi VK",
+        @"nd_key_teleport": @"D.Chuyển",
+        @"nd_key_buff": @"Buff",
+        @"nd_key_community": @"C.Đồng",
+        @"nd_key_hide_ui": @"Ẩn UI",
+        @"nd_key_quit_game": @"Thoát game",
+        @"nd_key_bar_swap": @"Đổi thanh",
+        @"nd_key_keyboard": @"Phím",
+        @"nd_key_fill": @"Đầy màn",
+        @"nd_key_exit": @"Kết thúc",
+
+        @"nd_edit_hint": @"Kéo để di chuyển, kéo góc để đổi cỡ",
+        @"nd_edit_done": @"Xong",
+        @"nd_edit_reset": @"Mặc định",
+        @"nd_edit_saved": @"Đã lưu vị trí nút",
+        @"toast_reset_9d_keys_success": @"Đã đặt lại nút 9D về mặc định",
+
+        @"title_checkbox_show_9d_keys": @"Hiện nút phím 9D",
+        @"summary_checkbox_show_9d_keys": @"Hiện các nút phím tắt Cửu Long Tranh Bá (túi, kỹ năng, xoay camera…) khi chơi",
+        @"title_9d_keys_opacity": @"Độ mờ nút 9D",
+        @"nd_no": @"Không",
+        @"nd_yes": @"Có",
+
+        @"nd_quit_title": @"Rời game?",
+        @"nd_quit_game": @"Thoát game (đóng trên PC)",
+        @"nd_quit_leave": @"Tạm rời (giữ game chạy)",
+        @"nd_quit_cancel": @"Huỷ",
+        @"nd_quit_closing": @"Đang đóng game trên PC…",
+        @"nd_quit_not_owner": @"Game này do thiết bị khác mở nên không đóng được từ đây. Hãy đóng trên PC.",
+        @"nd_quit_failed": @"Không đóng được game trên PC: %@",
+    };
+}
+
+NSString *NineDText(NSString *key) {
+    static NSDictionary<NSString *, NSString *> *english;
+    static NSDictionary<NSString *, NSString *> *localized;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        english = NineDTextsEnglish();
+        NSString *lang = [[NSLocale preferredLanguages] firstObject];
+        localized = (lang != nil && [lang hasPrefix:@"vi"]) ? NineDTextsVietnamese() : english;
+    });
+
+    if (key == nil) {
+        return @"";
+    }
+    NSString *text = localized[key];
+    if (text == nil) {
+        text = english[key];
+    }
+    return text != nil ? text : key;
+}
+
+@implementation NineDKeyDefaults
+
++ (NineDKeySpec *)keyWithId:(NSInteger)keyId labelKey:(NSString *)labelKey hint:(NSString *)hint vk:(int)vk
+                       kind:(NineDKeyKind)kind group:(NSInteger)group
+                       xPct:(CGFloat)xPct yPct:(CGFloat)yPct sPct:(CGFloat)sPct {
+    NSString *label = labelKey.length > 0 ? NineDText(labelKey) : nil;
+    return [[NineDKeySpec alloc] initWithId:keyId label:label hint:hint vk:vk kind:kind group:group
+                                          x:xPct / 100.0 y:yPct / 100.0 size:sPct / 100.0 modBit:0];
+}
+
++ (NineDKeySpec *)modWithId:(NSInteger)keyId labelKey:(NSString *)labelKey hint:(NSString *)hint vk:(int)vk
+                     modBit:(uint8_t)modBit xPct:(CGFloat)xPct yPct:(CGFloat)yPct sPct:(CGFloat)sPct {
+    NSString *label = labelKey.length > 0 ? NineDText(labelKey) : nil;
+    return [[NineDKeySpec alloc] initWithId:keyId label:label hint:hint vk:vk kind:NineDKeyKindLatchMod
+                                      group:NINED_GROUP_ALWAYS
+                                          x:xPct / 100.0 y:yPct / 100.0 size:sPct / 100.0 modBit:modBit];
+}
+
+// Adds one menu row; rows that do not fit in "columns" keys wrap onto the next line.
+// labelKeys use @"" for "no label" (the hint is drawn big).
++ (void)addRowTo:(NSMutableArray<NineDKeySpec *> *)list
+          nextId:(NSInteger *)nextId
+        nextLine:(NSInteger *)nextLine
+       labelKeys:(NSArray<NSString *> *)labelKeys
+             vks:(NSArray<NSNumber *> *)vks
+           hints:(NSArray<NSString *> *)hints
+          startX:(CGFloat)startX
+            step:(CGFloat)step
+         columns:(NSInteger)columns {
+    NSUInteger count = labelKeys.count;
+    for (NSUInteger i = 0; i < count; i++) {
+        NSInteger index = (NSInteger)i;
+        NSInteger line = *nextLine + index / columns;
+        [list addObject:[self keyWithId:(*nextId)++
+                               labelKey:labelKeys[i]
+                                   hint:hints[i]
+                                     vk:[vks[i] intValue]
+                                   kind:NineDKeyKindTap
+                                  group:NINED_GROUP_MENU
+                                   xPct:startX + step * (CGFloat)(index % columns)
+                                   yPct:1.0 + MENU_LINE_STEP * (CGFloat)line
+                                   sPct:MENU_KEY_SIZE * 100.0]];
+    }
+    *nextLine += ((NSInteger)count + columns - 1) / columns;
+}
+
++ (NSArray<NineDKeySpec *> *)createWithAspect:(CGFloat)aspect {
+    NSMutableArray<NineDKeySpec *> *list = [NSMutableArray array];
+
+    // Width of an 8%-high key in % of the overlay width, and the column step
+    // (design: 4.2%, widened so keys do not overlap on squarish screens)
+    CGFloat keyW = MENU_KEY_SIZE * 100.0 / (aspect > 0 ? aspect : 16.0 / 9.0);
+    CGFloat step = MAX(4.2, keyW * 1.1);
+    // Design: edit at 24%, menu at 29%, menu keys from 34%. Pushed right when the keys are wider.
+    CGFloat menuToggleX = EDIT_X + MAX(5.0, step);
+    CGFloat menuStartX = MAX(34.0, menuToggleX + step);
+    // Columns that fit before the right-hand keys (B / Tab start at 92%)
+    NSInteger columns = (NSInteger)floor((MENU_RIGHT_LIMIT - keyW - menuStartX) / step) + 1;
+    if (columns < 1) {
+        columns = 1;
+    }
+
+    // Always visible keys
+    [list addObject:[self keyWithId:NINED_ID_EDIT labelKey:nil hint:@"✎" vk:0 kind:NineDKeyKindEditToggle group:NINED_GROUP_ALWAYS xPct:EDIT_X yPct:1 sPct:8]];
+    [list addObject:[self keyWithId:NINED_ID_MENU labelKey:nil hint:@"☰" vk:0 kind:NineDKeyKindMenuToggle group:NINED_GROUP_ALWAYS xPct:menuToggleX yPct:1 sPct:8]];
+    [list addObject:[self keyWithId:102 labelKey:@"nd_key_esc" hint:@"Esc" vk:NINED_VK_ESCAPE kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:1 yPct:16 sPct:10]];
+    [list addObject:[self keyWithId:103 labelKey:@"nd_key_chat" hint:@"Enter" vk:NINED_VK_RETURN kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:1 yPct:30 sPct:10]];
+    [list addObject:[self keyWithId:104 labelKey:@"nd_key_camera" hint:@"" vk:0 kind:NineDKeyKindCameraStick group:NINED_GROUP_ALWAYS xPct:1 yPct:46 sPct:26]];
+    [list addObject:[self keyWithId:105 labelKey:@"nd_key_zoom_in" hint:@"Home" vk:NINED_VK_HOME kind:NineDKeyKindHold group:NINED_GROUP_ALWAYS xPct:14 yPct:46 sPct:8]];
+    [list addObject:[self keyWithId:106 labelKey:@"nd_key_zoom_out" hint:@"End" vk:NINED_VK_END kind:NineDKeyKindHold group:NINED_GROUP_ALWAYS xPct:14 yPct:64 sPct:8]];
+    [list addObject:[self keyWithId:110 labelKey:@"nd_key_pickup" hint:@"Space" vk:NINED_VK_SPACE kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:88 yPct:72 sPct:16]];
+    [list addObject:[self keyWithId:111 labelKey:@"nd_key_attack" hint:@"A" vk:0x41 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:80 yPct:82 sPct:13]];
+    [list addObject:[self keyWithId:112 labelKey:nil hint:@"1" vk:0x31 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:73 yPct:84 sPct:11]];
+    [list addObject:[self keyWithId:113 labelKey:nil hint:@"2" vk:0x32 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:73 yPct:68 sPct:11]];
+    [list addObject:[self keyWithId:114 labelKey:nil hint:@"3" vk:0x33 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:79 yPct:60 sPct:11]];
+    [list addObject:[self keyWithId:115 labelKey:nil hint:@"4" vk:0x34 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:86 yPct:52 sPct:11]];
+    [list addObject:[self keyWithId:116 labelKey:nil hint:@"5" vk:0x35 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:92 yPct:52 sPct:11]];
+    [list addObject:[self keyWithId:117 labelKey:@"nd_key_pk_mode" hint:@"Tab" vk:NINED_VK_TAB kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:92 yPct:34 sPct:10]];
+    [list addObject:[self modWithId:118 labelKey:nil hint:@"Ctrl" vk:NINED_VK_LCONTROL modBit:MODIFIER_CTRL xPct:66 yPct:88 sPct:9]];
+    [list addObject:[self modWithId:119 labelKey:@"nd_key_qinggong" hint:@"Alt" vk:NINED_VK_LMENU modBit:MODIFIER_ALT xPct:66 yPct:74 sPct:9]];
+    [list addObject:[self keyWithId:120 labelKey:@"nd_key_auto" hint:@"B" vk:0x42 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:92 yPct:18 sPct:10]];
+
+    // Keyboard / fill / quit, left of the edit key on the top line (19%, 14%, 9% at 16:9)
+    CGFloat topStep = MAX(5.0, step);
+    [list addObject:[self keyWithId:NINED_ID_KEYBOARD labelKey:@"nd_key_keyboard" hint:@"⌨" vk:0 kind:NineDKeyKindKeyboardToggle group:NINED_GROUP_ALWAYS xPct:EDIT_X - topStep yPct:1 sPct:8]];
+    [list addObject:[self keyWithId:NINED_ID_FILL labelKey:@"nd_key_fill" hint:@"⛶" vk:0 kind:NineDKeyKindFillToggle group:NINED_GROUP_ALWAYS xPct:EDIT_X - 2 * topStep yPct:1 sPct:8]];
+    [list addObject:[self keyWithId:NINED_ID_EXIT labelKey:@"nd_key_exit" hint:@"⏻" vk:0 kind:NineDKeyKindQuit group:NINED_GROUP_ALWAYS xPct:EDIT_X - 3 * topStep yPct:1 sPct:8]];
+
+    // Menu keys (group 1), x = menuStartX + i * step
+    NSArray<NSString *> *row1Labels = @[@"nd_key_bag", @"nd_key_character", @"nd_key_skills", @"nd_key_mastery",
+                                        @"nd_key_quests", @"nd_key_life_skill", @"nd_key_minimap", @"nd_key_map",
+                                        @"", @"nd_key_events"];
+    NSArray<NSNumber *> *row1Vks = @[@(0x49), @(0x43), @(0x53), @(0x44), @(0x51), @(0x4C), @(0x4D), @(0x4E), @(NINED_VK_F11), @(0x48)];
+    NSArray<NSString *> *row1Hints = @[@"I", @"C", @"S", @"D", @"Q", @"L", @"M", @"N", @"F11", @"H"];
+
+    NSArray<NSString *> *row2Labels = @[@"nd_key_auto_set", @"nd_key_auto_run", @"nd_key_auto_config", @"nd_key_meditate",
+                                        @"nd_key_swap_weapon", @"nd_key_teleport", @"nd_key_buff", @"nd_key_community",
+                                        @"nd_key_hide_ui", @"nd_key_quit_game"];
+    NSArray<NSNumber *> *row2Vks = @[@(0x4B), @(NINED_VK_OEM_6), @(0x4A), @(0x50), @(0x57), @(0x45), @(0x54), @(0x56), @(NINED_VK_F5), @(NINED_VK_F12)];
+    NSArray<NSString *> *row2Hints = @[@"K", @"]", @"J", @"P", @"W", @"E", @"T", @"V", @"F5", @"F12"];
+
+    NSArray<NSString *> *row3Labels = @[@"", @"", @"", @"", @"", @"nd_key_bar_swap", @""];
+    NSArray<NSNumber *> *row3Vks = @[@(0x36), @(0x37), @(0x38), @(0x39), @(0x30), @(NINED_VK_OEM_3), @(NINED_VK_F2)];
+    NSArray<NSString *> *row3Hints = @[@"6", @"7", @"8", @"9", @"0", @"`", @"F2"];
+
+    // Ids stay 130.. in the same order whatever the wrapping (saved positions use them)
+    NSInteger nextId = 130;
+    NSInteger nextLine = 0;
+    [self addRowTo:list nextId:&nextId nextLine:&nextLine labelKeys:row1Labels vks:row1Vks hints:row1Hints
+            startX:menuStartX step:step columns:columns];
+    [self addRowTo:list nextId:&nextId nextLine:&nextLine labelKeys:row2Labels vks:row2Vks hints:row2Hints
+            startX:menuStartX step:step columns:columns];
+    [self addRowTo:list nextId:&nextId nextLine:&nextLine labelKeys:row3Labels vks:row3Vks hints:row3Hints
+            startX:menuStartX step:step columns:columns];
+
+    return list;
+}
+
+@end
+
+#endif

@@ -1,0 +1,65 @@
+//
+//  NineDKeyDefaults.h
+//  Moonlight
+//
+//  9D Mobile: default layout of the on-screen 9D keys (landscape), plus the
+//  shared 9D texts (Vietnamese / English) and colors.
+//
+
+#import <UIKit/UIKit.h>
+
+#if TARGET_OS_IOS
+
+#import "NineDKeySpec.h"
+
+// Windows virtual-key codes used by Cuu Long Tranh Ba
+#define NINED_VK_TAB 0x09
+#define NINED_VK_RETURN 0x0D
+#define NINED_VK_ESCAPE 0x1B
+#define NINED_VK_SPACE 0x20
+#define NINED_VK_END 0x23
+#define NINED_VK_HOME 0x24
+#define NINED_VK_LEFT 0x25
+#define NINED_VK_UP 0x26
+#define NINED_VK_RIGHT 0x27
+#define NINED_VK_DOWN 0x28
+#define NINED_VK_F2 0x71
+#define NINED_VK_F5 0x74
+#define NINED_VK_F11 0x7A
+#define NINED_VK_F12 0x7B
+#define NINED_VK_LSHIFT 0xA0
+#define NINED_VK_LCONTROL 0xA2
+#define NINED_VK_LMENU 0xA4   // left Alt
+#define NINED_VK_OEM_3 0xC0   // ` ~
+#define NINED_VK_OEM_6 0xDD   // ] }
+
+#define NINED_ID_EDIT 100
+#define NINED_ID_MENU 101
+#define NINED_ID_KEYBOARD 121
+#define NINED_ID_FILL 122
+#define NINED_ID_EXIT 123
+
+// 9D theme colors (0xRRGGBB)
+#define NINED_RGB_RED 0x8E1B1B
+#define NINED_RGB_RED_DARK 0x5A0E0E
+#define NINED_RGB_GOLD 0xD9A441
+#define NINED_RGB_BG 0x160C0A
+#define NINED_RGB_TEXT 0xEEE4D0
+#define NINED_RGB_EDIT 0x4CD964
+
+// Color from 0xRRGGBB
+FOUNDATION_EXPORT UIColor *NineDColor(uint32_t rgb, CGFloat alpha);
+
+// 9D Mobile text by key (same names as the Android string resources).
+// Vietnamese when the device prefers Vietnamese, English otherwise.
+FOUNDATION_EXPORT NSString *NineDText(NSString *key);
+
+@interface NineDKeyDefaults : NSObject
+
+// aspect = overlay width / height, used to space the menu rows so keys do
+// not overlap on wide or squarish screens
++ (NSArray<NineDKeySpec *> *)createWithAspect:(CGFloat)aspect;
+
+@end
+
+#endif
