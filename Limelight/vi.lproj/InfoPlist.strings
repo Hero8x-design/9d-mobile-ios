@@ -1,0 +1,5 @@
+/* Bản tiếng Việt của các khoá Info.plist */
+
+CFBundleDisplayName = "9D Mobile";
+NSCameraUsageDescription = "9D Mobile dùng camera để quét mã QR ghép máy hiện trên launcher 9D ở PC của bạn.";
+NSLocalNetworkUsageDescription = "9D Mobile dùng mạng nội bộ để kết nối với PC của bạn và chơi Cửu Long Tranh Bá.";

@@ -34,6 +34,9 @@
 		9D9D0001000000000000B004 /* NineDKeyDefaults.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0001000000000000A004 /* NineDKeyDefaults.m */; };
 		9D9D0001000000000000B006 /* NineDKeyView.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0001000000000000A006 /* NineDKeyView.m */; };
 		9D9D0001000000000000B008 /* NineDKeyOverlay.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0001000000000000A008 /* NineDKeyOverlay.m */; };
+		9D9D0002000000000000B002 /* NineDMobile.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0002000000000000A002 /* NineDMobile.m */; };
+		9D9D0002000000000000B004 /* NineDQrPayload.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0002000000000000A004 /* NineDQrPayload.m */; };
+		9D9D0002000000000000B006 /* NineDQrScannerViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0002000000000000A006 /* NineDQrScannerViewController.m */; };
 		9890CF6B203B7EE1006C4B06 /* libxml2.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 9890CF6A203B7EE1006C4B06 /* libxml2.tbd */; };
 		9897B6A1221260EF00966419 /* Controller.m in Sources */ = {isa = PBXBuildFile; fileRef = 9897B6A0221260EF00966419 /* Controller.m */; };
 		9897B6A62212732C00966419 /* Controller.m in Sources */ = {isa = PBXBuildFile; fileRef = 9897B6A0221260EF00966419 /* Controller.m */; };
@@ -240,6 +243,13 @@
 		9D9D0001000000000000A006 /* NineDKeyView.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDKeyView.m; sourceTree = "<group>"; };
 		9D9D0001000000000000A007 /* NineDKeyOverlay.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NineDKeyOverlay.h; sourceTree = "<group>"; };
 		9D9D0001000000000000A008 /* NineDKeyOverlay.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDKeyOverlay.m; sourceTree = "<group>"; };
+		9D9D0002000000000000A001 /* NineDMobile.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NineDMobile.h; sourceTree = "<group>"; };
+		9D9D0002000000000000A002 /* NineDMobile.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDMobile.m; sourceTree = "<group>"; };
+		9D9D0002000000000000A003 /* NineDQrPayload.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NineDQrPayload.h; sourceTree = "<group>"; };
+		9D9D0002000000000000A004 /* NineDQrPayload.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDQrPayload.m; sourceTree = "<group>"; };
+		9D9D0002000000000000A005 /* NineDQrScannerViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NineDQrScannerViewController.h; sourceTree = "<group>"; };
+		9D9D0002000000000000A006 /* NineDQrScannerViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDQrScannerViewController.m; sourceTree = "<group>"; };
+		9D9D0002000000000000A007 /* vi */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = vi; path = vi.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		9890CF6A203B7EE1006C4B06 /* libxml2.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libxml2.tbd; path = usr/lib/libxml2.tbd; sourceTree = SDKROOT; };
 		A10000202F00000100000001 /* libexpat.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libexpat.a; sourceTree = "<group>"; };
 		A10000232F00000100000001 /* expat.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = expat.h; sourceTree = "<group>"; };
@@ -486,6 +496,7 @@
 				FB89461519F646E200339C8A /* Stream */,
 				FB89461E19F646E200339C8A /* Utility */,
 				FB89462319F646E200339C8A /* ViewControllers */,
+				9D9D0002000000000000A010 /* NineDMobile */,
 				FBD3495F1A004453002D2A60 /* Database */,
 				FB290CFA19B2C406004C83CF /* Supporting Files */,
 				FB290D0219B2C406004C83CF /* AppDelegate.h */,
@@ -556,6 +567,19 @@
 				9D9D0001000000000000A010 /* NineDKeys */,
 			);
 			path = Input;
+			sourceTree = "<group>";
+		};
+		9D9D0002000000000000A010 /* NineDMobile */ = {
+			isa = PBXGroup;
+			children = (
+				9D9D0002000000000000A001 /* NineDMobile.h */,
+				9D9D0002000000000000A002 /* NineDMobile.m */,
+				9D9D0002000000000000A003 /* NineDQrPayload.h */,
+				9D9D0002000000000000A004 /* NineDQrPayload.m */,
+				9D9D0002000000000000A005 /* NineDQrScannerViewController.h */,
+				9D9D0002000000000000A006 /* NineDQrScannerViewController.m */,
+			);
+			path = NineDMobile;
 			sourceTree = "<group>";
 		};
 		9D9D0001000000000000A010 /* NineDKeys */ = {
@@ -843,6 +867,7 @@
 			knownRegions = (
 				en,
 				Base,
+				vi,
 			);
 			mainGroup = FB290CE519B2C406004C83CF;
 			packageReferences = (
@@ -1016,6 +1041,9 @@
 				9D9D0001000000000000B004 /* NineDKeyDefaults.m in Sources */,
 				9D9D0001000000000000B006 /* NineDKeyView.m in Sources */,
 				9D9D0001000000000000B008 /* NineDKeyOverlay.m in Sources */,
+				9D9D0002000000000000B002 /* NineDMobile.m in Sources */,
+				9D9D0002000000000000B004 /* NineDQrPayload.m in Sources */,
+				9D9D0002000000000000B006 /* NineDQrScannerViewController.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1047,6 +1075,7 @@
 			isa = PBXVariantGroup;
 			children = (
 				FB290CFD19B2C406004C83CF /* en */,
+				9D9D0002000000000000A007 /* vi */,
 			);
 			name = InfoPlist.strings;
 			sourceTree = "<group>";
@@ -1292,7 +1321,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GCC_PRECOMPILE_PREFIX_HEADER = YES;
 				GCC_PREFIX_HEADER = "Limelight/Limelight-Prefix.pch";
 				HEADER_SEARCH_PATHS = (
@@ -1324,8 +1353,8 @@
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/iOS-Sim",
 					"$(PROJECT_DIR)/libs/libexpat/lib/iOS-Sim",
 				);
-				MARKETING_VERSION = 9.0.2;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.moonlight-stream.Moonlight";
+				MARKETING_VERSION = 1.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = online.ninedragons.mobile;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE = "";
 				SKIP_INSTALL = NO;
@@ -1345,7 +1374,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GCC_PRECOMPILE_PREFIX_HEADER = YES;
 				GCC_PREFIX_HEADER = "Limelight/Limelight-Prefix.pch";
 				HEADER_SEARCH_PATHS = (
@@ -1377,10 +1406,11 @@
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/iOS-Sim",
 					"$(PROJECT_DIR)/libs/libexpat/lib/iOS-Sim",
 				);
-				MARKETING_VERSION = 9.0.2;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.moonlight-stream.Moonlight";
+				MARKETING_VERSION = 1.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = online.ninedragons.mobile;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE = "";
+				PROVISIONING_PROFILE_SPECIFIER = "$(NINED_PROFILE_SPECIFIER)";
 				SKIP_INSTALL = NO;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OBJC_BRIDGING_HEADER = "Limelight/Input/Moonlight-Bridging-Header.h";
