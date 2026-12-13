@@ -10,6 +10,8 @@
 
 #include "Limelight.h"
 
+NSString *const NineDQrLinkNotification = @"NineDQrLinkNotification";
+
 @implementation AppDelegate
 
 @synthesize managedObjectContext = _managedObjectContext;
@@ -225,6 +227,14 @@ static void liLogMessage(const char* format, ...)
     UIApplicationShortcutItem* shortcut = connectionOptions.shortcutItem;
     if (shortcut != nil) {
         appDelegate.pcUuidToLoad = (NSString*)[shortcut.userInfo objectForKey:@"UUID"];
+        appDelegate.nineDOpenedWithAction = YES;
+    }
+#endif
+#if TARGET_OS_IOS
+    // 9D Mobile: opened by scanning the launcher's QR code with the Camera app
+    if (connectionOptions.URLContexts.count > 0) {
+        appDelegate.nineDOpenedWithAction = YES;
+        [self nineDTakeUrlContexts:connectionOptions.URLContexts post:NO];
     }
 #endif
 
@@ -246,6 +256,34 @@ static void liLogMessage(const char* format, ...)
     AppDelegate* appDelegate = (AppDelegate*)[UIApplication sharedApplication].delegate;
     appDelegate.pcUuidToLoad = (NSString*)[shortcutItem.userInfo objectForKey:@"UUID"];
     appDelegate.shortcutCompletionHandler = completionHandler;
+}
+#endif
+
+#if TARGET_OS_IOS
+// 9D Mobile: keeps the last 9dm:// link for the PC list screen
+- (void)nineDTakeUrlContexts:(NSSet<UIOpenURLContext *> *)URLContexts post:(BOOL)post {
+    NSString* link = nil;
+    for (UIOpenURLContext* context in URLContexts) {
+        // Compare the text: "9dm" starts with a digit, so NSURL may not see it as a scheme
+        NSString* text = context.URL.absoluteString;
+        if (text.length > 4 && [[text substringToIndex:4] caseInsensitiveCompare:@"9dm:"] == NSOrderedSame) {
+            link = text;
+        }
+    }
+    if (link == nil) {
+        return;
+    }
+
+    Log(LOG_I, @"9D: pairing link received");
+    AppDelegate* appDelegate = (AppDelegate*)[UIApplication sharedApplication].delegate;
+    appDelegate.nineDPendingQrLink = link;
+    if (post) {
+        [[NSNotificationCenter defaultCenter] postNotificationName:NineDQrLinkNotification object:nil];
+    }
+}
+
+- (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)URLContexts {
+    [self nineDTakeUrlContexts:URLContexts post:YES];
 }
 #endif
 

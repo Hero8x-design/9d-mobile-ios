@@ -33,6 +33,23 @@
 #import <sys/utsname.h>
 #endif
 
+#if TARGET_OS_IOS
+#import "AppDelegate.h"
+#import "NineDKeyDefaults.h"
+#import "NineDMobile.h"
+#import "NineDQrPayload.h"
+#import "NineDQrScannerViewController.h"
+
+// 9D Mobile: QR pairing gives up after this long (like the Android app)
+static const NSTimeInterval NINED_QR_PAIR_TIMEOUT_SEC = 150;
+// 9D Mobile: auto start shows "not found" if the game is not started by then
+static const NSTimeInterval NINED_AUTO_START_TIMEOUT_SEC = 10;
+// 9D Mobile: how long auto start waits for the PCs' state when there are several
+static const int NINED_AUTO_PICK_MAX_TICKS = 30;
+// 9D Mobile: auto start runs at most once per app process
+static BOOL sNineDAutoChainDone;
+#endif
+
 #import <VideoToolbox/VideoToolbox.h>
 
 #include <Limelight.h>
@@ -57,6 +74,23 @@
 #if TARGET_OS_TV
     UITapGestureRecognizer* _menuRecognizer;
 #endif
+#if TARGET_OS_IOS
+    // 9D Mobile: QR pairing
+    UIBarButtonItem* _qrButton;
+    BOOL _qrBusy;                   // looking for the PC of a QR code / asking the user
+    TemporaryHost* _qrPairHost;     // next hostClicked: on this PC pairs with _qrPin
+    NSString* _qrPin;
+    BOOL _qrPairing;                // the pairing running now uses the QR code's PIN
+    NSUInteger _pairGeneration;     // invalidates old pairing watchdogs
+    TemporaryHost* _pairingHost;    // PC the running PairManager pairs with
+    // 9D Mobile: open the game by itself on a cold start from the app icon
+    BOOL _nineDAutoArmed;           // still looking for the PC to use
+    TemporaryHost* _nineDAutoHost;  // PC whose fresh app list starts the game
+    BOOL _nineDAutoTimeoutStarted;
+    NSUInteger _nineDAutoGeneration; // invalidates old auto start timeouts
+    NSTimer* _nineDAutoPickTimer;
+    int _nineDAutoPickTicks;
+#endif
 }
 static NSMutableSet* hostList;
 
@@ -64,6 +98,36 @@ static NSMutableSet* hostList;
     // Needs to be synchronous to ensure the alert is shown before any potential
     // failure callback could be invoked.
     dispatch_sync(dispatch_get_main_queue(), ^{
+#if TARGET_OS_IOS
+        // 9D Mobile: with the QR code's PIN the launcher enters it on the PC by itself
+        NSUInteger generation = ++self->_pairGeneration;
+        if (self->_qrPairing) {
+            self->_pairAlert = [UIAlertController alertControllerWithTitle:NineDText(@"qr_title")
+                                                                   message:NineDText(@"qr_pairing_auto")
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+        }
+        else {
+            self->_pairAlert = [UIAlertController alertControllerWithTitle:NineDText(@"pair_pairing_title")
+                                                                   message:[NSString stringWithFormat:NineDText(@"pair_pairing_msg"), PIN]
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+        }
+        [self->_pairAlert addAction:[UIAlertAction actionWithTitle:NineDText(@"nd_quit_cancel") style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
+            self->_pairAlert = nil;
+            self->_qrPairing = NO;
+            self->_pairGeneration++;
+            [self->_discMan startDiscovery];
+            [self hideLoadingFrame: ^{
+                [self showHostSelectionView];
+            }];
+        }]];
+        if (self->_qrPairing) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(NINED_QR_PAIR_TIMEOUT_SEC * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                if (generation == self->_pairGeneration && self->_pairAlert != nil) {
+                    [self nineDQrPairTimedOut];
+                }
+            });
+        }
+#else
         self->_pairAlert = [UIAlertController alertControllerWithTitle:@"Pairing"
                                                                message:[NSString stringWithFormat:@"Enter the following PIN on the host machine: %@\n\nIf your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN.", PIN]
                                                         preferredStyle:UIAlertControllerStyleAlert];
@@ -74,14 +138,21 @@ static NSMutableSet* hostList;
                 [self showHostSelectionView];
             }];
         }]];
+#endif
         [[self activeViewController] presentViewController:self->_pairAlert animated:YES completion:nil];
     });
 }
 
 - (void)displayPairingFailureDialog:(NSString *)message {
+#if TARGET_OS_IOS
+    UIAlertController* failedDialog = [UIAlertController alertControllerWithTitle:NineDText(@"pair_failed_title")
+                                                                          message:message
+                                                                   preferredStyle:UIAlertControllerStyleAlert];
+#else
     UIAlertController* failedDialog = [UIAlertController alertControllerWithTitle:@"Pairing Failed"
                                                                           message:message
                                                                    preferredStyle:UIAlertControllerStyleAlert];
+#endif
     [Utils addHelpOptionToDialog:failedDialog];
     [failedDialog addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
     
@@ -95,20 +166,55 @@ static NSMutableSet* hostList;
 
 - (void)pairFailed:(NSString *)message {
     dispatch_async(dispatch_get_main_queue(), ^{
+#if TARGET_OS_IOS
+        NSString* shownMessage = message;
+        if (self->_pairAlert != nil) {
+            // 9D Mobile: clearer messages for the cases the user can fix
+            if ([message isEqualToString:PairManagerBusyError]) {
+                shownMessage = NineDText(@"pair_session_busy");
+            }
+            else if ([message isEqualToString:PairManagerIncorrectPinError]) {
+                shownMessage = self->_qrPairing ?
+                    [NSString stringWithFormat:@"%@\n\n%@", NineDText(@"pair_incorrect_pin"), NineDText(@"qr_expired")] :
+                    NineDText(@"pair_incorrect_pin");
+            }
+            self->_qrPairing = NO;
+            self->_pairGeneration++;
+            [self->_pairAlert dismissViewControllerAnimated:YES completion:^{
+                [self displayPairingFailureDialog:shownMessage];
+            }];
+            self->_pairAlert = nil;
+        }
+#else
         if (self->_pairAlert != nil) {
             [self->_pairAlert dismissViewControllerAnimated:YES completion:^{
                 [self displayPairingFailureDialog:message];
             }];
             self->_pairAlert = nil;
         }
+#endif
     });
 }
 
 - (void)pairSuccessful:(NSData*)serverCert {
     dispatch_async(dispatch_get_main_queue(), ^{
+#if TARGET_OS_IOS
+        // Store the cert on the PC that was paired, even if the user moved on
+        TemporaryHost* pairedHost = self->_pairingHost != nil ? self->_pairingHost : self->_selectedHost;
+        pairedHost.serverCert = serverCert;
+        self->_pairingHost = nil;
+        self->_qrPairing = NO;
+        self->_pairGeneration++;
+        if (self->_pairAlert == nil && pairedHost != self->_selectedHost) {
+            // Pairing was abandoned (cancel or QR timeout) and the user is elsewhere
+            [self->_discMan startDiscovery];
+            return;
+        }
+#else
         // Store the cert from pairing with the host
         self->_selectedHost.serverCert = serverCert;
-        
+#endif
+
         [self->_pairAlert dismissViewControllerAnimated:YES completion:nil];
         self->_pairAlert = nil;
         
@@ -125,7 +231,10 @@ static NSMutableSet* hostList;
 }
 
 - (void)enableUpButton {
-#if !TARGET_OS_TV
+#if TARGET_OS_IOS
+    [self->_upButton setTitle:NineDText(@"hosts_button")];
+    self->_upButton.hidden = NO;
+#elif !TARGET_OS_TV
     [self->_upButton setTitle:@"Hosts"];
     self->_upButton.hidden = NO;
 #endif
@@ -174,12 +283,21 @@ static NSMutableSet* hostList;
     if (_selectedHost != nil) {
         self.title = _selectedHost.name;
     }
+#if TARGET_OS_IOS
+    else if ([hostList count] == 0) {
+        self.title = NineDText(@"searching_pc_title");
+    }
+    else {
+        self.title = NineDText(@"select_host_title");
+    }
+#else
     else if ([hostList count] == 0) {
         self.title = @"Searching for PCs on your network...";
     }
     else {
         self.title = @"Select Host";
     }
+#endif
 }
 
 - (void)alreadyPaired {
@@ -192,7 +310,14 @@ static NSMutableSet* hostList;
         [self hideLoadingFrame: nil];
         return;
     }
-    
+
+#if TARGET_OS_IOS
+    // 9D Mobile: the PC is online and paired, so the auto start clock starts now
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self nineDStartAutoTimeoutForHost:host];
+    });
+#endif
+
     if ([host.appList count] > 0) {
         usingCachedAppList = true;
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -245,7 +370,14 @@ static NSMutableSet* hostList;
                 [self updateAppsForHost:host];
                 [self->_appManager stopRetrieving];
                 [self->_appManager retrieveAssetsFromHost:host];
+#if TARGET_OS_IOS
+                // 9D Mobile: only a fresh app list may start the game by itself
+                [self hideLoadingFrame: ^{
+                    [self nineDTryAutoStartForHost:host];
+                }];
+#else
                 [self hideLoadingFrame: nil];
+#endif
             });
         }
     });
@@ -340,7 +472,12 @@ static NSMutableSet* hostList;
     _showHiddenApps = NO;
     _selectedHost = nil;
     _sortedAppList = nil;
-    
+
+#if TARGET_OS_IOS
+    // 9D Mobile: back on the PC list, so no game may start by itself any more
+    [self nineDCancelAutoStart];
+#endif
+
     [self updateTitle];
     [self disableUpButton];
     
@@ -379,6 +516,16 @@ static NSMutableSet* hostList;
     }
     
     Log(LOG_D, @"Clicked host: %@", host.name);
+#if TARGET_OS_IOS
+    // 9D Mobile: a QR code chose this PC: pair with its PIN if pairing is needed
+    NSString* presetPin = (host == _qrPairHost) ? _qrPin : nil;
+    _qrPairHost = nil;
+    _qrPin = nil;
+    if (view != nil && host != _nineDAutoHost) {
+        // The user picked a PC: no game starts by itself any more
+        [self nineDCancelAutoStart];
+    }
+#endif
     _selectedHost = host;
     [self updateTitle];
     [self enableUpButton];
@@ -463,7 +610,16 @@ static NSMutableSet* hostList;
                     Log(LOG_I, @"Trying to pair");
                     // Polling the server while pairing causes the server to screw up
                     [self->_discMan stopDiscoveryBlocking];
+#if TARGET_OS_IOS
+                    // startPairing reads _qrPairing on the main thread (dispatch_sync)
+                    dispatch_sync(dispatch_get_main_queue(), ^{
+                        self->_qrPairing = (presetPin != nil);
+                        self->_pairingHost = host;
+                    });
+                    PairManager* pMan = [[PairManager alloc] initWithManager:hMan clientCert:self->_clientCert callback:self presetPin:presetPin];
+#else
                     PairManager* pMan = [[PairManager alloc] initWithManager:hMan clientCert:self->_clientCert callback:self];
+#endif
                     [self->_opQueue addOperation:pMan];
                 }
                 else {
@@ -544,7 +700,13 @@ static NSMutableSet* hostList;
         }]];
     }
     else if (host.pairState == PairStatePaired) {
-        [longClickAlert addAction:[UIAlertAction actionWithTitle:@"View All Apps" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+#if TARGET_OS_IOS
+        // 9D Mobile: also the way out of "Show only Cửu Long Tranh Bá"
+        NSString* viewAllTitle = NineDText(@"nd_view_all_apps");
+#else
+        NSString* viewAllTitle = @"View All Apps";
+#endif
+        [longClickAlert addAction:[UIAlertAction actionWithTitle:viewAllTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
             self->_showHiddenApps = YES;
             [self hostClicked:host view:view];
         }]];
@@ -710,6 +872,42 @@ static NSMutableSet* hostList;
 #endif
     
     _streamConfig.bitRate = [streamSettings.bitrate intValue];
+
+#if TARGET_OS_IOS
+    // 9D Mobile: 1080p on phones whose screen has at least 1920 pixels on its long
+    // side, 720p otherwise, at up to 60 FPS with Moonlight's default bitrate
+    if ([NineDMobile boolSetting:NineDAutoResolutionKey]) {
+        CGSize nativeSize = screen.nativeBounds.size;
+        BOOL fullHd = MAX(nativeSize.width, nativeSize.height) >= 1920;
+        int fps = (int)MIN((NSInteger)60, screen.maximumFramesPerSecond);
+        if (fps <= 0) {
+            fps = 60;
+        }
+        _streamConfig.width = fullHd ? 1920 : 1280;
+        _streamConfig.height = fullHd ? 1080 : 720;
+        _streamConfig.frameRate = fps;
+        // Same table as SettingsViewController updateBitrate: 10 (1080p) or 5 (720p) per 30 FPS
+        _streamConfig.bitRate = (int)lround((fullHd ? 10.0 : 5.0) * fps / 30.0) * 1000;
+        Log(LOG_I, @"9D automatic resolution: %dx%d %d FPS %d kbps",
+            _streamConfig.width, _streamConfig.height, _streamConfig.frameRate, _streamConfig.bitRate);
+    }
+
+    // 9D Mobile: tell the 9D host the screen shape so the game fills it (see HttpManager gcmap)
+    if ([NineDMobile boolSetting:NineDFillScreenKey] && streamSettings.videoScalingMode != VIDEO_SCALING_STRETCH) {
+        UIWindow* window = self.view.window;
+        CGSize screenSize = window != nil ? window.bounds.size : screen.bounds.size;
+        _streamConfig.clientAspectMilli = [NineDMobile aspectMilliForSize:screenSize];
+    }
+    else {
+        _streamConfig.clientAspectMilli = 0;
+    }
+
+    // 9D Mobile: remember the PC the game runs on for the next auto start
+    if ([NineDMobile isNineDAppName:app.name]) {
+        [NineDMobile setLastPcUuid:app.host.uuid];
+    }
+#endif
+
     _streamConfig.optimizeGameSettings = streamSettings.optimizeGames;
     _streamConfig.playAudioOnPC = streamSettings.playAudioOnPC;
     _streamConfig.useFramePacing = streamSettings.useFramePacing;
@@ -911,7 +1109,10 @@ static NSMutableSet* hostList;
 
 - (void) appClicked:(TemporaryApp *)app view:(UIView *)view {
     Log(LOG_D, @"Clicked app: %@", app.name);
-    
+#if TARGET_OS_IOS
+    [self nineDCancelAutoStart];
+#endif
+
     [_appManager stopRetrieving];
     
 #if !TARGET_OS_TV
@@ -947,7 +1148,13 @@ static NSMutableSet* hostList;
     if (position == FrontViewPositionLeft) {
         [(SettingsViewController*)[revealController rearViewController] saveSettings];
     }
-    
+#if TARGET_OS_IOS
+    else {
+        // 9D Mobile: the user opened the settings, so do not start a game under them
+        [self nineDCancelAutoStart];
+    }
+#endif
+
     currentPosition = position;
 }
 #endif
@@ -1072,6 +1279,22 @@ static NSMutableSet* hostList;
     // with the status bar hidden (like on iPhone Duo), so fill that area with the
     // navigation bar color instead of leaving a black band above the bar.
     self.navigationController.view.backgroundColor = [UIColor colorWithRed:0.122 green:0.129 blue:0.141 alpha:1.0];
+
+#if TARGET_OS_IOS
+    // 9D Mobile: "Scan QR" next to the settings button
+    _qrButton = [[UIBarButtonItem alloc] initWithTitle:NineDText(@"qr_scan_button")
+                                                 style:UIBarButtonItemStylePlain
+                                                target:self
+                                                action:@selector(nineDQrButtonTapped:)];
+    _qrButton.accessibilityLabel = NineDText(@"qr_scan_button");
+    UIBarButtonItem* settingsItem = self.settingsButton;
+    if (settingsItem != nil) {
+        self.navigationItem.leftBarButtonItems = @[settingsItem, _qrButton];
+    }
+    else {
+        self.navigationItem.leftBarButtonItems = @[_qrButton];
+    }
+#endif
 #else
     // The settings button will direct the user into the Settings app on tvOS
     [_settingsButton setTarget:self];
@@ -1125,7 +1348,39 @@ static NSMutableSet* hostList;
     
     [self retrieveSavedHosts];
     _discMan = [[DiscoveryManager alloc] initWithHosts:[hostList allObjects] andCallback:self];
-        
+
+#if TARGET_OS_IOS
+    // 9D Mobile: open the game by itself, once, when the app was started from its icon
+    AppDelegate* appDelegate = (AppDelegate*)[UIApplication sharedApplication].delegate;
+    _nineDAutoArmed = !sNineDAutoChainDone &&
+        [NineDMobile boolSetting:NineDAutoStartKey] &&
+        !appDelegate.nineDOpenedWithAction &&
+        appDelegate.nineDPendingQrLink == nil &&
+        appDelegate.pcUuidToLoad == nil;
+    sNineDAutoChainDone = YES;
+    if (_nineDAutoArmed) {
+        if ([hostList count] == 1) {
+            // Upstream opens the only PC below; start the game once its app list is in
+            _nineDAutoArmed = NO;
+            _nineDAutoHost = [hostList anyObject];
+            Log(LOG_I, @"9D auto start: only PC %@", _nineDAutoHost.name);
+        }
+        else if ([hostList count] > 1) {
+            // Wait until the PCs' state is known, then pick one (or let the user pick)
+            _nineDAutoPickTicks = 0;
+            _nineDAutoPickTimer = [NSTimer scheduledTimerWithTimeInterval:1.0
+                                                                   target:self
+                                                                 selector:@selector(nineDAutoPickTick:)
+                                                                 userInfo:nil
+                                                                  repeats:YES];
+        }
+        else {
+            // No saved PC: it has to be paired first
+            _nineDAutoArmed = NO;
+        }
+    }
+#endif
+
     if ([hostList count] == 1) {
         [self hostClicked:[hostList anyObject] view:nil];
     }
@@ -1212,6 +1467,10 @@ static NSMutableSet* hostList;
     
     // Check for a pending shortcut action when returning to foreground
     [self handlePendingShortcutAction];
+
+#if TARGET_OS_IOS
+    [self nineDHandlePendingQrLink];
+#endif
 }
 
 -(void)handleEnterBackground
@@ -1243,6 +1502,16 @@ static NSMutableSet* hostList;
                                              selector: @selector(handleEnterBackground)
                                                  name: UIApplicationWillResignActiveNotification
                                                object: nil];
+
+#if TARGET_OS_IOS
+    // 9D Mobile: a pairing link opened while we are on screen
+    [[NSNotificationCenter defaultCenter] addObserver: self
+                                             selector: @selector(nineDHandlePendingQrLink)
+                                                 name: NineDQrLinkNotification
+                                               object: nil];
+    // ...or before (cold start, or while streaming)
+    [self nineDHandlePendingQrLink];
+#endif
 }
 
 - (void)viewWillAppear:(BOOL)animated
@@ -1466,7 +1735,23 @@ static NSMutableSet* hostList;
         }
         _sortedAppList = visibleAppList;
     }
-    
+
+#if TARGET_OS_IOS
+    // 9D Mobile: only the game, unless the PC has no 9D entry (old setup) or the
+    // user chose "View All Apps" (long press on the PC)
+    if (!_showHiddenApps && [NineDMobile boolSetting:NineDOnlyGameKey]) {
+        NSMutableArray* nineDAppList = [NSMutableArray array];
+        for (TemporaryApp* app in _sortedAppList) {
+            if ([NineDMobile isNineDAppName:app.name]) {
+                [nineDAppList addObject:app];
+            }
+        }
+        if (nineDAppList.count > 0) {
+            _sortedAppList = nineDAppList;
+        }
+    }
+#endif
+
     [hostScrollView removeFromSuperview];
     [self.collectionView reloadData];
 }
@@ -1544,16 +1829,316 @@ static NSMutableSet* hostList;
 - (void) disableNavigation {
     self.navigationController.navigationBar.topItem.rightBarButtonItem.enabled = NO;
     self.navigationController.navigationBar.topItem.leftBarButtonItem.enabled = NO;
+#if TARGET_OS_IOS
+    _qrButton.enabled = NO;
+#endif
 }
 
 - (void) enableNavigation {
     self.navigationController.navigationBar.topItem.rightBarButtonItem.enabled = YES;
     self.navigationController.navigationBar.topItem.leftBarButtonItem.enabled = YES;
+#if TARGET_OS_IOS
+    _qrButton.enabled = YES;
+#endif
 }
 
 #if TARGET_OS_TV
 - (BOOL)canBecomeFocused {
     return YES;
+}
+#endif
+
+#if TARGET_OS_IOS
+#pragma mark - 9D Mobile auto start
+
+- (void) nineDCancelAutoStart {
+    _nineDAutoArmed = NO;
+    _nineDAutoHost = nil;
+    _nineDAutoGeneration++;
+    [_nineDAutoPickTimer invalidate];
+    _nineDAutoPickTimer = nil;
+}
+
+// Several PCs: use the last one the game ran on, or the only paired one that is
+// online, once the PCs' state is known (same rules as the Android app)
+- (void) nineDAutoPickTick:(NSTimer*)timer {
+    if (!_nineDAutoArmed || _selectedHost != nil || _qrBusy || _pairAlert != nil ||
+        ++_nineDAutoPickTicks > NINED_AUTO_PICK_MAX_TICKS) {
+        [self nineDCancelAutoStart];
+        return;
+    }
+    if (_background || self.view.window == nil) {
+        // Not on screen: keep waiting
+        return;
+    }
+
+    NSString* lastPc = [NineDMobile lastPcUuid];
+    TemporaryHost* lastMatch = nil;
+    TemporaryHost* onlyReady = nil;
+    int ready = 0;
+    BOOL stillPolling = NO;
+    @synchronized (hostList) {
+        for (TemporaryHost* host in hostList) {
+            if (host.state == StateOnline && host.pairState == PairStatePaired) {
+                ready++;
+                onlyReady = host;
+                if (lastPc != nil && [host.uuid isEqualToString:lastPc]) {
+                    lastMatch = host;
+                }
+            }
+            else if (host.state == StateUnknown) {
+                stillPolling = YES;
+            }
+        }
+    }
+
+    TemporaryHost* target = lastMatch;
+    if (target == nil && ready == 1 && !stillPolling) {
+        target = onlyReady;
+    }
+    if (target == nil) {
+        // Several PCs, or still waiting for one: the user picks
+        return;
+    }
+
+    [_nineDAutoPickTimer invalidate];
+    _nineDAutoPickTimer = nil;
+    _nineDAutoArmed = NO;
+    _nineDAutoHost = target;
+    Log(LOG_I, @"9D auto start: PC %@", target.name);
+    [self hostClicked:target view:nil];
+}
+
+// The PC answered as paired: from now on the game must start within the timeout
+- (void) nineDStartAutoTimeoutForHost:(TemporaryHost*)host {
+    if (host == nil || host != _nineDAutoHost || _nineDAutoTimeoutStarted) {
+        return;
+    }
+    _nineDAutoTimeoutStarted = YES;
+
+    NSUInteger generation = _nineDAutoGeneration;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(NINED_AUTO_START_TIMEOUT_SEC * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (generation != self->_nineDAutoGeneration || self->_nineDAutoHost == nil) {
+            return;
+        }
+        Log(LOG_W, @"9D auto start: game not found in time");
+        [self nineDCancelAutoStart];
+        [NineDMobile showToast:NineDText(@"nd_auto_start_not_found")];
+    });
+}
+
+// Called with a fresh app list of host (never a cached one: app ids can change)
+- (void) nineDTryAutoStartForHost:(TemporaryHost*)host {
+    if (host == nil || host != _nineDAutoHost || host != _selectedHost) {
+        return;
+    }
+    if (_background || self.view.window == nil || _qrBusy || _pairAlert != nil ||
+        currentPosition != FrontViewPositionLeft) {
+        // Not now: the timeout tells the user
+        return;
+    }
+
+    TemporaryApp* game = nil;
+    for (TemporaryApp* app in host.appList) {
+        if ([NineDMobile isNineDAppName:app.name]) {
+            game = app;
+            break;
+        }
+    }
+    if (game == nil) {
+        // Not on this PC (yet): the timeout tells the user
+        return;
+    }
+
+    [self nineDCancelAutoStart];
+
+    NSString* runningId = host.currentGame;
+    if (runningId.length > 0 && ![runningId isEqualToString:@"0"] && ![runningId isEqualToString:game.id]) {
+        // Never quit another app (maybe another device's session) without asking: a tap does that
+        [NineDMobile showToast:NineDText(@"nd_auto_start_other_running")];
+        return;
+    }
+
+    Log(LOG_I, @"9D auto start: %@ (%@) on %@", game.name, game.id, host.name);
+    [_appManager stopRetrieving];
+    [self prepareToStreamApp:game];
+    [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
+}
+
+#pragma mark - 9D Mobile QR pairing
+
+- (void) nineDShowQrMessage:(NSString*)message {
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:NineDText(@"qr_title")
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:NineDText(@"nd_ok") style:UIAlertActionStyleDefault handler:nil]];
+    [[self activeViewController] presentViewController:alert animated:YES completion:nil];
+}
+
+- (void) nineDQrButtonTapped:(id)sender {
+    if (_qrBusy || _pairAlert != nil || [_loadingFrame isShown]) {
+        return;
+    }
+    [self nineDCancelAutoStart];
+
+    [NineDQrScannerViewController presentFrom:[self activeViewController] completion:^(NSString *text) {
+        if (text != nil) {
+            [self nineDHandleQrText:text fromLink:NO];
+        }
+    }];
+}
+
+// A 9dm://pair link opened the app (Camera app scan): handle it when we are on screen and idle
+- (void) nineDHandlePendingQrLink {
+    AppDelegate* appDelegate = (AppDelegate*)[UIApplication sharedApplication].delegate;
+    if (appDelegate.nineDPendingQrLink == nil || self.view.window == nil || _background) {
+        // Nothing to do, or later (viewDidAppear / return to foreground)
+        return;
+    }
+    if (_qrBusy || _pairAlert != nil || [_loadingFrame isShown] || [self activeViewController] != self.view.window.rootViewController) {
+        // Busy (loading, pairing or a dialog is up): try again shortly
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [self nineDHandlePendingQrLink];
+        });
+        return;
+    }
+
+    NSString* link = appDelegate.nineDPendingQrLink;
+    appDelegate.nineDPendingQrLink = nil;
+    [self nineDHandleQrText:link fromLink:YES];
+}
+
+- (void) nineDHandleQrText:(NSString*)text fromLink:(BOOL)fromLink {
+    if (_qrBusy || _pairAlert != nil) {
+        return;
+    }
+
+    NineDQrError error = NineDQrErrorNone;
+    NineDQrPayload* payload = [NineDQrPayload parse:text error:&error];
+    if (payload == nil) {
+        Log(LOG_W, @"9D QR: rejected code (%d)", (int)error);
+        [self nineDShowQrMessage:NineDText(error == NineDQrErrorUnsupportedVersion ? @"qr_unsupported" : @"qr_invalid")];
+        return;
+    }
+
+    [self nineDCancelAutoStart];
+
+    if (!fromLink) {
+        [self nineDQrFindPc:payload confirmed:NO];
+        return;
+    }
+
+    // Any app or web page can open a link: ask before contacting anything
+    _qrBusy = YES;
+    UIAlertController* confirm = [UIAlertController alertControllerWithTitle:NineDText(@"qr_title")
+                                                                     message:[NSString stringWithFormat:NineDText(@"qr_link_confirm"), payload.pcName, [payload hostsForDisplay]]
+                                                              preferredStyle:UIAlertControllerStyleAlert];
+    [confirm addAction:[UIAlertAction actionWithTitle:NineDText(@"nd_quit_cancel") style:UIAlertActionStyleCancel handler:^(UIAlertAction* action) {
+        self->_qrBusy = NO;
+    }]];
+    [confirm addAction:[UIAlertAction actionWithTitle:NineDText(@"qr_link_ok") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+        self->_qrBusy = NO;
+        [self nineDQrFindPc:payload confirmed:YES];
+    }]];
+    [[self activeViewController] presentViewController:confirm animated:YES completion:nil];
+}
+
+// Asks each address of the QR code for serverinfo (off the main thread)
+- (void) nineDQrFindPc:(NineDQrPayload*)payload confirmed:(BOOL)confirmed {
+    if (_qrBusy) {
+        return;
+    }
+    _qrBusy = YES;
+
+    [self showLoadingFrame:^{
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
+            TemporaryHost* found = nil;
+            BOOL isNew = NO;
+            for (NSString* ip in payload.hosts) {
+                found = [self->_discMan nineDFindOrAddHost:[payload addressForHost:ip] isNew:&isNew];
+                if (found != nil) {
+                    break;
+                }
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self nineDQrFoundPc:found isNew:isNew payload:payload confirmed:confirmed];
+            });
+        });
+    }];
+}
+
+- (void) nineDQrFoundPc:(TemporaryHost*)host isNew:(BOOL)isNew payload:(NineDQrPayload*)payload confirmed:(BOOL)confirmed {
+    if (host == nil) {
+        Log(LOG_W, @"9D QR: PC not reachable at %@", [payload hostsForDisplay]);
+        _qrBusy = NO;
+        [self hideLoadingFrame:^{
+            [self nineDShowQrMessage:NineDText(@"qr_not_found")];
+        }];
+        return;
+    }
+
+    if (isNew) {
+        @synchronized(hostList) {
+            [hostList addObject:host];
+        }
+        [self updateHosts];
+    }
+
+    [self hideLoadingFrame:^{
+        if (host.pairState == PairStatePaired || confirmed) {
+            // Already paired: straight to the app list. Link: the user already agreed.
+            [self nineDQrOpenPc:host pin:payload.pin];
+            return;
+        }
+
+        // Scanned in the app: confirm the PC that answered before pairing
+        NSString* name = host.name.length > 0 ? host.name : payload.pcName;
+        NSString* address = host.activeAddress != nil ? host.activeAddress : @"";
+        UIAlertController* confirm = [UIAlertController alertControllerWithTitle:NineDText(@"qr_title")
+                                                                         message:[NSString stringWithFormat:NineDText(@"qr_confirm"), name, address]
+                                                                  preferredStyle:UIAlertControllerStyleAlert];
+        [confirm addAction:[UIAlertAction actionWithTitle:NineDText(@"nd_quit_cancel") style:UIAlertActionStyleCancel handler:^(UIAlertAction* action) {
+            self->_qrBusy = NO;
+        }]];
+        [confirm addAction:[UIAlertAction actionWithTitle:NineDText(@"qr_pair_ok") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+            [self nineDQrOpenPc:host pin:payload.pin];
+        }]];
+        [[self activeViewController] presentViewController:confirm animated:YES completion:nil];
+    }];
+}
+
+// Opens the PC like a tap; if it still needs pairing, PairManager uses the QR code's PIN
+- (void) nineDQrOpenPc:(TemporaryHost*)host pin:(NSString*)pin {
+    _qrBusy = NO;
+    if (_selectedHost != nil && _selectedHost != host) {
+        [self showHostSelectionView];
+    }
+    _qrPairHost = host;
+    _qrPin = pin;
+    [self hostClicked:host view:self.view];
+}
+
+// No answer from the PC in time (launcher closed, code expired...): give up like Cancel
+- (void) nineDQrPairTimedOut {
+    Log(LOG_W, @"9D QR: pairing timed out");
+    UIAlertController* pairAlert = _pairAlert;
+    _pairAlert = nil;
+    _qrPairing = NO;
+    _pairGeneration++;
+    [_discMan startDiscovery];
+
+    void (^finish)(void) = ^{
+        [self hideLoadingFrame:^{
+            [self showHostSelectionView];
+            [self nineDShowQrMessage:NineDText(@"qr_timeout")];
+        }];
+    };
+    if (pairAlert != nil && pairAlert.presentingViewController != nil) {
+        [pairAlert dismissViewControllerAnimated:YES completion:finish];
+    }
+    else {
+        finish();
+    }
 }
 #endif
 
