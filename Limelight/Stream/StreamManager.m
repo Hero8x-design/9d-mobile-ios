@@ -62,7 +62,12 @@
     // Preserve the shared placeholder UID for GFE, but allow non-GFE hosts
     // to identify and manage this client using its real persisted UID.
     [hMan setUseTrueUid:![serverState containsString:@"MJOLNIR"]];
-    
+
+    // 9D Mobile: the screen aspect in gcmap is only for Sunshine
+    if ([serverState containsString:@"MJOLNIR"]) {
+        _config.clientAspectMilli = 0;
+    }
+
     if (![pairStatus isEqualToString:@"1"]) {
         // Not paired
         [_callbacks launchFailed:@"Device not paired to PC"];

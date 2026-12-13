@@ -27,5 +27,8 @@
 - (void) pauseDiscoveryForHost:(TemporaryHost *)host;
 - (void) resumeDiscoveryForHost:(TemporaryHost *)host;
 - (void) discoverHost:(NSString*)hostAddress withCallback:(void (^)(TemporaryHost*, NSString*))callback;
+// 9D Mobile: blocking serverinfo at hostAddress; returns the PC already in the list
+// (address updated) or adds it (isNew = YES). nil when the PC does not answer.
+- (TemporaryHost*) nineDFindOrAddHost:(NSString*)hostAddress isNew:(BOOL*)isNew;
 
 @end

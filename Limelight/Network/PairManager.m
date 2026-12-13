@@ -14,23 +14,37 @@
 
 #include "Limelight.h"
 
+NSString* const PairManagerIncorrectPinError = @"Incorrect PIN";
+NSString* const PairManagerBusyError = @"Another pairing attempt is already in progress.";
+
+#if TARGET_OS_IOS
+// 9D Mobile: name the PC shows for this phone (must stay a valid URL query value)
+static NSString* const NineDPairingDeviceName = @"9DMobile";
+#endif
+
 @implementation PairManager {
     HttpManager* _httpManager;
     NSData* _clientCert;
     id<PairCallback> _callback;
+    NSString* _presetPin;
 }
 
 - (id) initWithManager:(HttpManager*)httpManager clientCert:(NSData*)clientCert callback:(id<PairCallback>)callback {
+    return [self initWithManager:httpManager clientCert:clientCert callback:callback presetPin:nil];
+}
+
+- (id) initWithManager:(HttpManager*)httpManager clientCert:(NSData*)clientCert callback:(id<PairCallback>)callback presetPin:(NSString*)presetPin {
     self = [super init];
     _httpManager = httpManager;
     _clientCert = clientCert;
     _callback = callback;
+    _presetPin = [presetPin copy];
     return self;
 }
 
 - (void) main {
     // We have to call startPairing before calling any other _callback functions
-    NSString* PIN = [self generatePIN];
+    NSString* PIN = _presetPin.length > 0 ? _presetPin : [self generatePIN];
     [_callback startPairing:PIN];
     if (PIN == nil) {
         [_callback pairFailed:@"Failed to generate PIN"];
@@ -91,6 +105,10 @@
         return;
     }
 
+#if TARGET_OS_IOS
+    // 9D Mobile: fixed name so the 9D launcher can recognize (and clean up) this client
+    NSString* deviceName = NineDPairingDeviceName;
+#else
     __block NSString* deviceName = nil;
     if ([NSThread isMainThread]) {
         deviceName = [UIDevice currentDevice].name;
@@ -99,7 +117,8 @@
             deviceName = [UIDevice currentDevice].name;
         });
     }
-    
+#endif
+
     // The device name must be suitably escaped for inclusion in a URL query parameter
     NSCharacterSet* allowedCharacters = [NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"];
     NSString* encodedDeviceName = [deviceName stringByAddingPercentEncodingWithAllowedCharacters:allowedCharacters];
@@ -198,10 +217,10 @@
             }
             break;
         case LI_PS_INCORRECT_PIN:
-            [self finishPairing:bgId withError:@"Incorrect PIN"];
+            [self finishPairing:bgId withError:PairManagerIncorrectPinError];
             break;
         case LI_PS_ALREADY_IN_PROGRESS:
-            [self finishPairing:bgId withError:@"Another pairing attempt is already in progress."];
+            [self finishPairing:bgId withError:PairManagerBusyError];
             break;
         case LI_PS_CRYPTO_ERROR:
             [self finishPairing:bgId withError:@"Pairing failed due to a cryptographic error"];

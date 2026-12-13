@@ -343,6 +343,16 @@
     return [self newHttpServerInfoRequest:false];
 }
 
+// 9D Mobile: Sunshine only passes gcmap to the launched command (SUNSHINE_CLIENT_GCMAP),
+// so the screen aspect rides in its high bits: bits 0..15 = gamepad mask,
+// bits 16..29 = aspect * 1000, bit 30 = "aspect present". Plain mask when there is no aspect.
+static int encodeGcmap(int mask, int aspectMilli) {
+    if (aspectMilli < 1000 || aspectMilli > 4000) {
+        return mask;
+    }
+    return (mask & 0xFFFF) | ((aspectMilli & 0x3FFF) << 16) | (1 << 30);
+}
+
 - (NSURLRequest*) newLaunchOrResumeRequest:(NSString*)verb config:(StreamConfiguration*)config {
     if (![self ensureHttpsUrlPopulated:NO]) {
         return nil;
@@ -364,7 +374,7 @@
                            (config.supportedVideoFormats & VIDEO_FORMAT_MASK_10BIT) ? @"&hdrMode=1&clientHdrCapVersion=0&clientHdrCapSupportedFlagsInUint32=0&clientHdrCapMetaDataId=NV_STATIC_METADATA_TYPE_1&clientHdrCapDisplayData=0x0x0x0x0x0x0x0x0x0x0": @"",
                            config.playAudioOnPC ? 1 : 0,
                            SURROUNDAUDIOINFO_FROM_AUDIO_CONFIGURATION(config.audioConfiguration),
-                           config.gamepadMask, config.gamepadMask,
+                           config.gamepadMask, encodeGcmap(config.gamepadMask, config.clientAspectMilli),
                            !config.multiController ? 1 : 0,
                            LiGetLaunchUrlQueryParameters()];
     Log(LOG_I, @"Requesting: %@", urlString);

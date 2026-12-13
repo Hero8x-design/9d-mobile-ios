@@ -32,4 +32,9 @@
 @property BOOL useFramePacing;
 @property NSData* serverCert;
 
+// 9D Mobile: round(1000 * long / short) of the phone screen, sent to Sunshine in
+// the high bits of gcmap so the 9D host can size the game to fill the screen.
+// 0 = not sent (fill mode off, or an NVIDIA GameStream host).
+@property int clientAspectMilli;
+
 @end

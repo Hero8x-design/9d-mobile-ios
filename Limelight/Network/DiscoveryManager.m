@@ -205,6 +205,37 @@
     }
 }
 
+// 9D Mobile: QR pairing. Blocking (call off the main thread). The address is a LAN IPv4
+// literal checked by NineDQrPayload, so the App Store LAN rule is already met.
+- (TemporaryHost*) nineDFindOrAddHost:(NSString*)hostAddress isNew:(BOOL*)isNew {
+    if (isNew != NULL) {
+        *isNew = NO;
+    }
+
+    ServerInfoResponse* serverInfoResponse = [self getServerInfoResponseForAddress:hostAddress];
+    if (![serverInfoResponse isStatusOk]) {
+        return nil;
+    }
+
+    TemporaryHost* host = [[TemporaryHost alloc] init];
+    host.activeAddress = host.address = hostAddress;
+    host.state = StateOnline;
+    [serverInfoResponse populateHost:host];
+    if (host.uuid.length == 0) {
+        return nil;
+    }
+
+    if ([self addHostToDiscovery:host]) {
+        if (isNew != NULL) {
+            *isNew = YES;
+        }
+        return host;
+    }
+
+    // Known PC: addHostToDiscovery updated its address, keep its stored pair state
+    return [self getHostInDiscovery:host.uuid];
+}
+
 - (void) resetDiscoveryState {
     // Allow us to rediscover hosts that were already found before
     [_mdnsMan forgetHosts];
