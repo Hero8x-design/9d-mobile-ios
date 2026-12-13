@@ -1,12 +1,24 @@
 # 9D Mobile (iOS): build check on every push, TestFlight upload on demand.
 #
-# Runner: the code needs the iOS 27.1 SDK (Xcode 27). The default runner is GitHub's
-# "macos-26" image; set the repository variable IOS_RUNNER to use another label
-# (for example a self-hosted Mac). See README-9D.md.
+# Runner: the code needs the iOS 27.1 SDK (Xcode 27). The jobs run on the label in the
+# repository variable IOS_RUNNER, default "macos-26" (GitHub-hosted macOS 26 image).
+# If that image has no Xcode 27 yet (the "Select Xcode 27" step prints a warning), set
+# IOS_RUNNER to a newer GitHub label (e.g. "macos-27" once it exists) or to the label of a
+# self-hosted Mac with Xcode 27. See README-9D.md.
 #
 # TestFlight (Actions > 9D iOS > Run workflow) runs only when all these repository
 # secrets exist: APPLE_TEAM_ID, IOS_DIST_CERT_P12_BASE64, IOS_DIST_CERT_PASSWORD,
 # IOS_PROFILE_BASE64, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_BASE64.
+#
+# Public repo: the signed IPA is NEVER kept as a workflow artifact. Only build logs are
+# kept, and only when a job fails; the team ID and the certificate owner's name are
+# replaced in the TestFlight logs (console and file).
+#
+# tvOS: the "Moonlight TV" target shares many files with iOS (PairManager, MainFrame...).
+# The build-tvos job compiles it for the simulator (Debug, unsigned) on push only, so an
+# iOS-only change that breaks tvOS shows up. It needs nothing beyond the shared deps zip
+# and "xcodebuild -downloadPlatform tvOS" (a large download, several GB). Set the
+# repository variable NINED_SKIP_TVOS to "true" to skip it. TestFlight never waits for it.
 
 name: 9D iOS
 
@@ -19,9 +31,11 @@ on:
         required: false
         default: ""
 
+# Push runs replace older push runs of the same branch. Manual (TestFlight) runs have
+# their own group and are never cancelled: a second one waits for the first to finish.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:
   contents: read
@@ -41,6 +55,8 @@ jobs:
           XCODE_APP=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)
           if [ -n "$XCODE_APP" ]; then
             sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          else
+            echo "::warning::No /Applications/Xcode_27*.app on this runner, using the default Xcode. Set the IOS_RUNNER variable if the build needs a newer SDK."
           fi
           xcodebuild -version
 
@@ -53,11 +69,68 @@ jobs:
 
       - name: Build Debug for the simulator
         run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/logs"
           xcodebuild -project Moonlight.xcodeproj -scheme Moonlight \
             -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            clean build
+            clean build 2>&1 | tee "$RUNNER_TEMP/logs/build-ios-simulator.log"
+
+      - name: Keep the build log (failure only)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 9d-ios-build-log
+          path: ${{ runner.temp }}/logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  build-tvos:
+    name: Build (tvOS Simulator, Debug, unsigned, shared files check)
+    if: github.event_name == 'push' && vars.NINED_SKIP_TVOS != 'true'
+    runs-on: ${{ vars.IOS_RUNNER || 'macos-26' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Select Xcode 27
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$XCODE_APP" ]; then
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          else
+            echo "::warning::No /Applications/Xcode_27*.app on this runner, using the default Xcode."
+          fi
+          xcodebuild -version
+
+      - name: Download dependencies
+        run: python3 setup-deps.py
+
+      - name: Download tvOS platform
+        continue-on-error: true
+        run: xcodebuild -downloadPlatform tvOS
+
+      - name: Build Debug for the tvOS simulator
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/logs"
+          xcodebuild -project Moonlight.xcodeproj -scheme "Moonlight TV" \
+            -configuration Debug -sdk appletvsimulator \
+            -destination 'generic/platform=tvOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            clean build 2>&1 | tee "$RUNNER_TEMP/logs/build-tvos-simulator.log"
+
+      - name: Keep the build log (failure only)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 9d-tvos-build-log
+          path: ${{ runner.temp }}/logs/
+          if-no-files-found: ignore
+          retention-days: 7
 
   signing-check:
     name: Check TestFlight secrets
@@ -106,6 +179,21 @@ jobs:
           echo "KEYCHAIN_PATH=$RUNNER_TEMP/9d-signing.keychain-db" >> "$GITHUB_ENV"
           echo "ARCHIVE_PATH=$RUNNER_TEMP/9DMobile.xcarchive" >> "$GITHUB_ENV"
           echo "EXPORT_PATH=$RUNNER_TEMP/9DMobile-export" >> "$GITHUB_ENV"
+          echo "LOG_DIR=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/logs"
+          # Small sed filter for xcodebuild output (console and log file): hides the team ID
+          # and the name in "Apple Distribution: <name> (<team>)".
+          cat > "$RUNNER_TEMP/redact.sh" <<'EOF'
+          #!/bin/bash
+          if [ -n "${APPLE_TEAM_ID:-}" ]; then
+            exec sed -E -e "s/${APPLE_TEAM_ID}/<team>/g" \
+              -e 's/((Apple|iPhone) (Distribution|Development)): [^"()]+ \(/\1: <name> (/g'
+          else
+            exec sed -E -e 's/((Apple|iPhone) (Distribution|Development)): [^"()]+ \(/\1: <name> (/g'
+          fi
+          EOF
+          chmod +x "$RUNNER_TEMP/redact.sh"
+          echo "REDACT=$RUNNER_TEMP/redact.sh" >> "$GITHUB_ENV"
 
       - name: Checkout
         uses: actions/checkout@v7
@@ -117,11 +205,19 @@ jobs:
           XCODE_APP=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)
           if [ -n "$XCODE_APP" ]; then
             sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          else
+            echo "::warning::No /Applications/Xcode_27*.app on this runner, using the default Xcode. Set the IOS_RUNNER variable if the archive needs a newer SDK."
           fi
           xcodebuild -version
 
       - name: Download dependencies
         run: python3 setup-deps.py
+
+      # Archiving for a device can stop with "iOS <ver> is not installed" when the
+      # platform component is missing on the image, so fetch it first (no-op if present).
+      - name: Download iOS platform
+        continue-on-error: true
+        run: xcodebuild -downloadPlatform iOS
 
       - name: Install the distribution certificate and the provisioning profile
         env:
@@ -177,7 +273,7 @@ jobs:
             NINED_PROFILE_SPECIFIER="$PROFILE_UUID" \
             OTHER_CODE_SIGN_FLAGS="--keychain $KEYCHAIN_PATH" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-            archive
+            archive 2>&1 | "$REDACT" | tee "$LOG_DIR/archive.log"
 
       - name: Export the IPA (App Store Connect)
         run: |
@@ -210,17 +306,11 @@ jobs:
           xcodebuild -exportArchive \
             -archivePath "$ARCHIVE_PATH" \
             -exportPath "$EXPORT_PATH" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" 2>&1 | "$REDACT" | tee "$LOG_DIR/export.log"
           ls -l "$EXPORT_PATH"
 
-      - name: Keep the IPA as a workflow artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: 9DMobile-ios-ipa
-          path: ${{ runner.temp }}/9DMobile-export/*.ipa
-          if-no-files-found: error
-          retention-days: 14
-
+      # The signed IPA is deliberately NOT uploaded as a workflow artifact (public repo):
+      # it goes only to App Store Connect below.
       - name: Upload to TestFlight (App Store Connect API key)
         env:
           ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
@@ -232,9 +322,18 @@ jobs:
           printf '%s' "$ASC_KEY_P8_BASE64" | base64 --decode > "$KEY_DIR/AuthKey_${ASC_KEY_ID}.p8"
           IPA=$(ls "$EXPORT_PATH"/*.ipa | head -n 1)
           xcrun altool --upload-app --type ios --file "$IPA" \
-            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | "$REDACT" | tee "$LOG_DIR/upload.log"
 
-      - name: Clean up signing files
+      - name: Keep the logs (failure only, no IPA)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 9d-ios-testflight-logs
+          path: ${{ runner.temp }}/logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Clean up signing files and build output
         if: always()
         run: |
           security delete-keychain "$KEYCHAIN_PATH" 2>/dev/null || true
@@ -243,3 +342,5 @@ jobs:
             rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
             rm -f "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
           fi
+          # Matters on a self-hosted Mac (IOS_RUNNER): do not leave the signed app behind
+          rm -rf "$ARCHIVE_PATH" "$EXPORT_PATH" "$RUNNER_TEMP/ExportOptions.plist"

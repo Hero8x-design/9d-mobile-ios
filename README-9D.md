@@ -15,6 +15,7 @@ PC chạy game và Sunshine, điện thoại nhận hình và gửi thao tác qu
 | Tên app "9D Mobile", bundle id `online.ninedragons.mobile`, bản 1.1.0 (build 2) | chỉ app iOS; bản tvOS giữ nguyên |
 | Nút phím 9D trên màn hình | kéo thả, đổi cỡ, ẩn/hiện trong Cài đặt |
 | Ghép bằng mã QR (`ninedm://pair?...` hoặc `9dm://pair?...`) | nút **Quét QR** ở màn danh sách PC (nhận cả 2 kiểu). App Camera chỉ mở được app với `ninedm://` (Apple bắt tên scheme bắt đầu bằng chữ cái) |
+| Ghép tay (không dùng QR) | thêm PC hoặc bấm vào PC chưa ghép → điện thoại hiện mã PIN → gõ mã đó vào hàng PIN của launcher 9D. Chỉ khi ghép bằng QR/link app mới xưng tên "9DMobile" (launcher tự trả lời tên này); ghép tay thì xưng tên máy, để launcher không tự gửi nhầm mã của QR |
 | Chạm để click | mặc định chạm đúng chỗ ngón tay (chạm tuyệt đối), tắt tay cầm ảo; đổi lại được trong Cài đặt |
 | Vào thẳng game | mở app từ biểu tượng → tự vào Cửu Long Tranh Bá trên PC quen |
 | Phủ kín màn | cắt viền cho đầy màn (kể cả tai thỏ), nút ⛶ bật/tắt ngay khi chơi |
@@ -42,9 +43,13 @@ Chạy thử trên iPhone thật: trong Xcode chọn target **Moonlight** → *S
 
 File `.github/workflows/9d-ios.yml`:
 
-- **Mỗi lần push**: build thử cho Simulator (không cần chứng chỉ).
-- **Actions → 9D iOS → Run workflow**: build bản Release, ký, tải lên TestFlight và lưu file `.ipa`
-  trong mục *Artifacts* 14 ngày. Chỉ chạy khi đã có đủ 7 secret dưới đây (thiếu thì bỏ qua và báo cảnh báo).
+- **Mỗi lần push**: build thử cho Simulator iOS (không cần chứng chỉ), thêm một bản build thử tvOS Simulator để
+  bắt lỗi ở các file dùng chung (tải thêm nền tảng tvOS vài GB; tắt bằng biến `NINED_SKIP_TVOS` = `true`).
+  Push mới hủy lần build push cũ của cùng nhánh.
+- **Actions → 9D iOS → Run workflow**: build bản Release, ký, tải lên TestFlight. Lần chạy tay không bao giờ bị hủy
+  bởi push; chạy tay lần 2 thì chờ lần 1 xong. Chỉ chạy khi đã có đủ 7 secret dưới đây (thiếu thì bỏ qua và báo cảnh báo).
+- File `.ipa` đã ký **không** được lưu vào *Artifacts* (repo công khai thì ai cũng tải được). Khi lỗi chỉ lưu log 7 ngày;
+  Team ID và tên chủ chứng chỉ trong log đã được che.
 
 Cần tài khoản **Apple Developer Program** (99 USD/năm). Làm lần lượt:
 
@@ -101,9 +106,22 @@ Khoảng 10–30 phút sau bản build hiện trong App Store Connect → **Test
 Lần đầu Apple có thể hỏi về mã hóa (app đã khai `ITSAppUsesNonExemptEncryption = NO`).
 
 ### Máy build (runner)
-Mặc định dùng runner `macos-26` của GitHub và tự chọn Xcode 27 nếu có. Nếu GitHub chưa có Xcode 27,
-vào **Settings → Secrets and variables → Actions → Variables** tạo biến `IOS_RUNNER` = nhãn runner khác
-(vd. máy Mac tự host có Xcode 27).
+Mặc định dùng runner `macos-26` của GitHub và tự chọn Xcode 27 nếu có (không có thì bước "Select Xcode 27" báo cảnh báo).
+Nếu ảnh `macos-26` chưa có Xcode 27, vào **Settings → Secrets and variables → Actions → Variables** tạo biến
+`IOS_RUNNER` = nhãn runner khác (vd. `macos-27` khi GitHub có, hoặc máy Mac tự host có Xcode 27).
+
+## Giấy phép GPL v3 và App Store / TestFlight (đọc trước khi phát hành)
+
+- Moonlight là GPL v3. Điều khoản của App Store (giới hạn số máy cài, DRM, điều khoản sử dụng của Apple) bị nhiều người,
+  trong đó có FSF, coi là **mâu thuẫn với GPL**: GPL cấm áp thêm hạn chế lên người nhận bản sao. Vì vậy phát hành bản sửa
+  của mã GPL lên App Store **mà không có phép của chủ bản quyền** là có rủi ro: chủ bản quyền có thể yêu cầu Apple gỡ app.
+- Bản Moonlight trên App Store do chính nhóm Moonlight (chủ bản quyền) đưa lên, nên họ không vướng chuyện này; bản fork thì có.
+- Khuyến nghị:
+  1. Trước mắt chỉ dùng **TestFlight thử nội bộ** (internal testing, người trong team App Store Connect), không mở công khai.
+  2. Trước khi đưa lên App Store hoặc mở TestFlight công khai (public link), **xin phép nhóm Moonlight**
+     (<https://github.com/moonlight-stream>) bằng văn bản.
+  3. Dù phát hành kiểu nào, luôn công khai mã nguồn của đúng bản đã phát (repo này, nhánh `9d-mobile`) kèm giấy phép GPL v3.
+- Đây là ghi chú để cân nhắc, không phải tư vấn pháp lý.
 
 ---
 
@@ -121,6 +139,9 @@ the PC runs the game and Sunshine, the phone shows the video and sends input ove
 - On-screen 9D keys (move, resize, show/hide in Settings).
 - QR pairing (`ninedm://pair?...` or `9dm://pair?...`): **Scan QR** button on the PC list (both forms). The Camera app
   can open the app only for `ninedm://` (Apple requires a scheme that starts with a letter).
+- Manual pairing (no QR): add the PC or tap an unpaired PC → the phone shows a PIN → type it in the 9D launcher's PIN row.
+  The app names itself "9DMobile" only when it pairs with a QR/link PIN (the launcher answers that name by itself);
+  a manual pairing sends the device name, so the launcher never sends it the QR's PIN by mistake.
 - Touch: by default a tap clicks where the finger is (absolute touch) and the on-screen gamepad is off; both can be changed in Settings.
 - Auto start: opening the app from its icon starts Cửu Long Tranh Bá on the usual PC.
 - Fill screen (crop to fill, also under the notch), toggled live with the ⛶ key.
@@ -148,9 +169,13 @@ On a real iPhone: target **Moonlight** → *Signing & Capabilities* → pick you
 
 `.github/workflows/9d-ios.yml`:
 
-- **Every push**: unsigned Simulator build.
-- **Actions → 9D iOS → Run workflow**: Release archive, signing, TestFlight upload, and the `.ipa`
-  kept 14 days under *Artifacts*. Runs only when all 7 secrets below exist (otherwise skipped with a warning).
+- **Every push**: unsigned iOS Simulator build, plus a tvOS Simulator build that checks the shared files (downloads the
+  tvOS platform, several GB; skip it with the variable `NINED_SKIP_TVOS` = `true`). A new push cancels the older push run
+  of the same branch.
+- **Actions → 9D iOS → Run workflow**: Release archive, signing, TestFlight upload. Manual runs are never cancelled by a
+  push; a second manual run waits for the first. Runs only when all 7 secrets below exist (otherwise skipped with a warning).
+- The signed `.ipa` is **not** kept under *Artifacts* (anyone can download artifacts of a public repo). On failure only the
+  logs are kept (7 days), with the team ID and the certificate owner's name hidden.
 
 You need an **Apple Developer Program** membership (99 USD/year).
 
@@ -173,6 +198,20 @@ You need an **Apple Developer Program** membership (99 USD/year).
 8. **Run**: Actions → 9D iOS → Run workflow. Empty *Build number* = run number + 1 (must grow for every upload).
    The build shows up in App Store Connect → TestFlight after 10–30 minutes.
 
-**Runner**: GitHub's `macos-26` image by default, picking Xcode 27 when installed. If it has no Xcode 27 yet, create the
-repository variable `IOS_RUNNER` (Settings → Secrets and variables → Actions → Variables) with another runner label,
-for example a self-hosted Mac with Xcode 27.
+**Runner**: GitHub's `macos-26` image by default, picking Xcode 27 when installed (a warning is printed otherwise). If it
+has no Xcode 27 yet, create the repository variable `IOS_RUNNER` (Settings → Secrets and variables → Actions → Variables)
+with another runner label, for example `macos-27` once GitHub offers it, or a self-hosted Mac with Xcode 27.
+
+## GPL v3 and the App Store / TestFlight (read before any release)
+
+- Moonlight is GPL v3. Many, including the FSF, consider the App Store terms (device limits, DRM, Apple's usage rules)
+  **incompatible with the GPL**, which forbids adding restrictions for recipients. Shipping a modified GPL app on the
+  App Store **without the copyright holders' permission** is therefore a risk: they can ask Apple to remove the app.
+- The official Moonlight app is published by the Moonlight team (the copyright holders), so this does not affect them;
+  it does affect a fork.
+- Recommendation:
+  1. For now use **TestFlight internal testing** only (members of the App Store Connect team), no public link.
+  2. Before an App Store release or a public TestFlight link, **ask the Moonlight maintainers**
+     (<https://github.com/moonlight-stream>) for written permission.
+  3. Whatever the channel, always publish the exact source of what was shipped (this repo, branch `9d-mobile`) with the GPL v3.
+- This is a note for planning, not legal advice.

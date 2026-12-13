@@ -3,17 +3,17 @@
 //  Moonlight
 //
 //  9D Mobile: pairing data from the QR code shown by the 9D launcher (contract v1):
-//    9dm://pair?v=1&h=<ip1>[,<ip2>,<ip3>]&p=<httpPort>&pin=<4 digits>&n=<url-escaped PC name>
-//  Same rules as the Android QrPayload.java. "ninedm://pair?..." is accepted too:
-//  it is the scheme registered in Info.plist (a scheme must start with a letter).
+//    ninedm://pair?v=1&h=<ip1>[,<ip2>,<ip3>]&p=<httpPort>&pin=<4 digits>&n=<url-escaped PC name>
+//  Same rules as the Android QrPayload.java. The older launcher text "9dm://pair?..." is
+//  accepted too. Only "ninedm" is registered in Info.plist (a scheme must start with a letter).
 //
 
 #import <Foundation/Foundation.h>
 
 #if TARGET_OS_IOS
 
-FOUNDATION_EXPORT NSString *const NineDQrScheme;        // "ninedm" (registered URL scheme)
-FOUNDATION_EXPORT NSString *const NineDQrLegacyScheme;  // "9dm" (launcher QR text, contract v1)
+FOUNDATION_EXPORT NSString *const NineDQrScheme;        // "ninedm" (launcher QR text, registered URL scheme)
+FOUNDATION_EXPORT NSString *const NineDQrLegacyScheme;  // "9dm" (older launcher QR text, still accepted)
 FOUNDATION_EXPORT const int NineDQrDefaultPort;         // 47989
 
 typedef NS_ENUM(NSInteger, NineDQrError) {

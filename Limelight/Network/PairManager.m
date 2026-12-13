@@ -18,8 +18,21 @@ NSString* const PairManagerIncorrectPinError = @"Incorrect PIN";
 NSString* const PairManagerBusyError = @"Another pairing attempt is already in progress.";
 
 #if TARGET_OS_IOS
-// 9D Mobile: name the PC shows for this phone (must stay a valid URL query value)
+// 9D Mobile: name sent ONLY when pairing with the PIN of the launcher's QR code / ninedm link.
+// While the launcher shows its QR it answers pending requests with exactly this name using
+// the QR's PIN, so a manual pairing must never use it (it would get the wrong PIN).
 static NSString* const NineDPairingDeviceName = @"9DMobile";
+// Used when the phone's name is empty or happens to be the reserved name above
+static NSString* const NineDFallbackDeviceName = @"iPhone";
+
+// Name for a manual pairing: the phone's name, never empty and never "9DMobile"
+static NSString* NineDManualDeviceName(NSString* name) {
+    NSString* trimmed = [name stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (trimmed.length == 0 || [trimmed caseInsensitiveCompare:NineDPairingDeviceName] == NSOrderedSame) {
+        return NineDFallbackDeviceName;
+    }
+    return trimmed;
+}
 #endif
 
 @implementation PairManager {
@@ -27,18 +40,42 @@ static NSString* const NineDPairingDeviceName = @"9DMobile";
     NSData* _clientCert;
     id<PairCallback> _callback;
     NSString* _presetPin;
+#if TARGET_OS_IOS
+    NSString* _manualDeviceName;
+#endif
 }
 
 - (id) initWithManager:(HttpManager*)httpManager clientCert:(NSData*)clientCert callback:(id<PairCallback>)callback {
-    return [self initWithManager:httpManager clientCert:clientCert callback:callback presetPin:nil];
+    return [self initWithManager:httpManager clientCert:clientCert callback:callback presetPin:nil deviceName:nil];
 }
 
 - (id) initWithManager:(HttpManager*)httpManager clientCert:(NSData*)clientCert callback:(id<PairCallback>)callback presetPin:(NSString*)presetPin {
+    return [self initWithManager:httpManager clientCert:clientCert callback:callback presetPin:presetPin deviceName:nil];
+}
+
+- (id) initWithManager:(HttpManager*)httpManager clientCert:(NSData*)clientCert callback:(id<PairCallback>)callback presetPin:(NSString*)presetPin deviceName:(NSString*)deviceName {
     self = [super init];
     _httpManager = httpManager;
     _clientCert = clientCert;
     _callback = callback;
     _presetPin = [presetPin copy];
+#if TARGET_OS_IOS
+    if (_presetPin.length == 0) {
+        // UIDevice must be read on the main thread. Callers normally pass the name
+        // (read there already); otherwise read it now, before the operation runs.
+        __block NSString* name = [deviceName copy];
+        if (name == nil) {
+            if ([NSThread isMainThread]) {
+                name = [UIDevice currentDevice].name;
+            } else {
+                dispatch_sync(dispatch_get_main_queue(), ^{
+                    name = [UIDevice currentDevice].name;
+                });
+            }
+        }
+        _manualDeviceName = NineDManualDeviceName(name);
+    }
+#endif
     return self;
 }
 
@@ -106,8 +143,11 @@ static NSString* const NineDPairingDeviceName = @"9DMobile";
     }
 
 #if TARGET_OS_IOS
-    // 9D Mobile: fixed name so the 9D launcher can recognize (and clean up) this client
-    NSString* deviceName = NineDPairingDeviceName;
+    // 9D Mobile: "9DMobile" only for the QR / link PIN (the launcher answers it by itself).
+    // A manual pairing sends the phone's name: the user types the PIN in the launcher.
+    BOOL qrPairing = _presetPin.length > 0;
+    NSString* deviceName = qrPairing ? NineDPairingDeviceName : _manualDeviceName;
+    Log(LOG_I, @"9D pairing: %@", qrPairing ? @"QR/link PIN" : @"manual PIN");
 #else
     __block NSString* deviceName = nil;
     if ([NSThread isMainThread]) {
@@ -122,6 +162,12 @@ static NSString* const NineDPairingDeviceName = @"9DMobile";
     // The device name must be suitably escaped for inclusion in a URL query parameter
     NSCharacterSet* allowedCharacters = [NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"];
     NSString* encodedDeviceName = [deviceName stringByAddingPercentEncodingWithAllowedCharacters:allowedCharacters];
+#if TARGET_OS_IOS
+    // 9D Mobile: never pass NULL to the pairing code (encoding fails on a broken UTF-16 name)
+    if (encodedDeviceName.length == 0) {
+        encodedDeviceName = NineDFallbackDeviceName;
+    }
+#endif
 
     [_httpManager setUseTrueUid:(state != nil && ![state containsString:@"MJOLNIR"])];
 

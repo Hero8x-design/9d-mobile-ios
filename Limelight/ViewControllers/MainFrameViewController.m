@@ -611,12 +611,15 @@ static NSMutableSet* hostList;
                     // Polling the server while pairing causes the server to screw up
                     [self->_discMan stopDiscoveryBlocking];
 #if TARGET_OS_IOS
-                    // startPairing reads _qrPairing on the main thread (dispatch_sync)
+                    // startPairing reads _qrPairing on the main thread (dispatch_sync).
+                    // The phone's name (sent for a manual pairing) is read there too: UIDevice is main-thread only.
+                    __block NSString* deviceName = nil;
                     dispatch_sync(dispatch_get_main_queue(), ^{
                         self->_qrPairing = (presetPin != nil);
                         self->_pairingHost = host;
+                        deviceName = [UIDevice currentDevice].name;
                     });
-                    PairManager* pMan = [[PairManager alloc] initWithManager:hMan clientCert:self->_clientCert callback:self presetPin:presetPin];
+                    PairManager* pMan = [[PairManager alloc] initWithManager:hMan clientCert:self->_clientCert callback:self presetPin:presetPin deviceName:deviceName];
 #else
                     PairManager* pMan = [[PairManager alloc] initWithManager:hMan clientCert:self->_clientCert callback:self];
 #endif
