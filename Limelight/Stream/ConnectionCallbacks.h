@@ -22,4 +22,9 @@
 - (void) setControllerLed:(uint16_t)controllerNumber r:(uint8_t)r g:(uint8_t)g b:(uint8_t)b;
 - (void) videoContentShown;
 
+@optional
+// 9D Mobile: a resume found the game no longer running on the PC. Nothing was launched;
+// the UI goes back and asks for the game frame (NineDFrame requestPickerForPc:appId:).
+- (void) nineDLaunchNeedsFramePicker;
+
 @end

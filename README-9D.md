@@ -167,7 +167,10 @@ Since 1.2.0 the app is shown on the phone as **9D Remote** (source, bundle id an
   1080p when the screen has ≥ 1920 pixels on its long side, else 720p, 60 FPS, cropped to fill, ⛶ key toggles) or an exact
   frame 1024×768 … 1920×1080 (stream of exactly that size, gcmap bit 31, shown whole with black bars, never cropped).
   The last choice per PC is remembered (✓). Resuming a running session does not ask: it reuses the launch frame, or a
-  16:9 stream shown whole when the frame is unknown.
+  16:9 stream shown whole when the frame is unknown. The PC's fresh state decides, not the cached one: a frame
+  picked while the game in fact runs already keeps the session's frame (shown whole unless both are "fit"); a
+  resume that finds the game closed launches nothing and goes back to the picker ("The game is no longer running…").
+  Launch / resume / Quit game update the cached running app of the PC list right away.
 - Typing bar: while the on-screen keyboard is open the 9D keys (Camera pad too) are hidden and a bar right above the
   keyboard shows what was typed; cleared on Enter or when the keyboard closes. Display only: keys are sent as before.
 - Exit key / left-edge swipe: "9D Remote" menu: Quit game (close it on the PC) / Leave for now / Switch / open client

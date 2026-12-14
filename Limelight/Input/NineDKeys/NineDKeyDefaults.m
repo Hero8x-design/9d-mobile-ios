@@ -102,6 +102,7 @@ static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
         @"frame_explain": @"The phone shows the PC game's whole frame, nothing cut off. A frame with a different shape than your phone gets black bars. The PC screen switches to the frame while you play and goes back when you quit.",
         @"frame_fit_detail": @"Fit the phone screen: full screen, no bars (game frame in your phone's shape).",
         @"frame_fit": @"Fit the phone screen",
+        @"frame_not_running": @"The game is no longer running on the PC. Choose the game frame to start it again.",
 
         // Text bar above the on-screen keyboard
         @"nd_typing_hint": @"What you type shows here",
@@ -224,6 +225,7 @@ static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
         @"frame_explain": @"Điện thoại hiện trọn khung game trên PC, không cắt mất phần nào. Khung khác tỉ lệ màn điện thoại sẽ có viền đen. Màn hình PC đổi theo khung khi chơi và trở lại như cũ khi thoát game.",
         @"frame_fit_detail": @"Vừa màn điện thoại: đầy màn, không viền (khung game theo tỉ lệ điện thoại).",
         @"frame_fit": @"Vừa màn điện thoại",
+        @"frame_not_running": @"Game không còn chạy trên PC. Chọn khung game để mở lại.",
 
         // Dải chữ phía trên bàn phím ảo
         @"nd_typing_hint": @"Chữ bạn gõ hiện ở đây",

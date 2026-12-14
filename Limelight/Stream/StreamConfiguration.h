@@ -48,5 +48,14 @@
 // Show the whole video at its own shape (black bars), never cropped or stretched:
 // exact frames and resumed sessions whose frame is unknown
 @property BOOL nineDWholeFrame;
+// How the UI started this stream (the cached "running app" of the PC can be stale, so
+// StreamManager checks again against the PC's fresh state):
+// - nineDFromPicker: nineDFrame was just chosen in the picker for a fresh launch. If the
+//   game turns out to be running already, the session keeps its own frame: shown whole
+//   unless both are "fit".
+// - nineDResume: back into a running session (no picker). If the game turns out not to
+//   be running, nothing is launched blind: the UI is sent back to the picker.
+@property BOOL nineDFromPicker;
+@property BOOL nineDResume;
 
 @end

@@ -172,11 +172,54 @@ static NSString* NineDCheckStreamApp(HttpManager* hMan, StreamConfiguration* con
     // resumeApp and launchApp handle calling launchFailed
     NSString* sessionUrl;
     if ([serverState hasSuffix:@"_SERVER_BUSY"]) {
+#if TARGET_OS_IOS
+        // 9D Mobile: the UI thought nothing ran (stale cache) and asked for a frame, but the
+        // session already runs with the frame it was launched with (Sunshine does not run
+        // the launcher again). Crop to fill only when both are "fit"; otherwise show the
+        // whole video, never cropped (MOBILE-FRAME.md section 6).
+        if (_config.nineDFromPicker && !_config.nineDWholeFrame) {
+            NSString* sessionFrame = [NineDFrame sessionFrameForPc:_config.nineDPcUuid appId:_config.appID];
+            BOOL bothFit = [sessionFrame isEqualToString:NineDFrameFit] && [_config.nineDFrame isEqualToString:NineDFrameFit];
+            Log(LOG_I, @"9D: chose %@ but the game runs already (session frame %@): %@",
+                _config.nineDFrame, sessionFrame != nil ? sessionFrame : @"unknown",
+                bothFit ? @"fill" : @"whole frame");
+            if (!bothFit) {
+                _config.nineDWholeFrame = YES;
+                // Before the renderer is created below (the main queue runs blocks in order)
+                UIView* renderView = _renderView;
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if ([renderView isKindOfClass:[StreamView class]]) {
+                        [(StreamView*)renderView setNineDWholeFrame];
+                    }
+                });
+            }
+        }
+#endif
         // App already running, resume it
         if (![self resumeApp:hMan receiveSessionUrl:&sessionUrl]) {
             return;
         }
+#if TARGET_OS_IOS
+        [NineDFrame noteRunningApp:_config.appID forPc:_config.nineDPcUuid];
+#endif
     } else {
+#if TARGET_OS_IOS
+        // 9D Mobile: a resume (no picker) found the game no longer running: never launch it
+        // blind with a guessed frame, the player chooses the frame first (MOBILE-FRAME.md)
+        if (_config.nineDResume && !_config.nineDFromPicker) {
+            Log(LOG_I, @"9D: resume found no running game, back to the frame picker");
+            [NineDFrame clearSessionFrameForPc:_config.nineDPcUuid appId:_config.appID];
+            [NineDFrame noteRunningApp:@"0" forPc:_config.nineDPcUuid];
+            [NineDFrame requestPickerForPc:_config.nineDPcUuid appId:_config.appID];
+            if ([_callbacks respondsToSelector:@selector(nineDLaunchNeedsFramePicker)]) {
+                [_callbacks nineDLaunchNeedsFramePicker];
+            }
+            else {
+                [_callbacks launchFailed:NineDText(@"frame_not_running")];
+            }
+            return;
+        }
+#endif
         // Start app
         if (![self launchApp:hMan receiveSessionUrl:&sessionUrl]) {
             return;
@@ -187,6 +230,7 @@ static NSString* NineDCheckStreamApp(HttpManager* hMan, StreamConfiguration* con
         if (_config.nineDFrame != nil) {
             [NineDFrame setSessionFrame:_config.nineDFrame forPc:_config.nineDPcUuid appId:_config.appID];
         }
+        [NineDFrame noteRunningApp:_config.appID forPc:_config.nineDPcUuid];
 #endif
     }
     

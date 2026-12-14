@@ -12,6 +12,21 @@
 #import "NineDKeyDefaults.h"
 
 NSString *const NineDFrameFit = @"fit";
+NSString *const NineDRunningAppNotedNotification = @"NineDRunningAppNoted";
+
+// How long a picker request (resume that found no game) waits for the PC list screen
+static const NSTimeInterval kNineDPickerRequestMaxAge = 60.0;
+
+// In memory only, guarded by @synchronized(NineDFrameNotes()):
+// "run_" + PC uuid -> app id ("0" = none); "pick_" + PC uuid -> @[app id, NSDate]
+static NSMutableDictionary *NineDFrameNotes(void) {
+    static NSMutableDictionary *notes;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        notes = [NSMutableDictionary dictionary];
+    });
+    return notes;
+}
 
 // NSUserDefaults keys: + PC uuid (last choice), + PC uuid + "_" + app id (session frame)
 static NSString *const kNineDFrameLastPrefix = @"9d_frame_last_";
@@ -155,6 +170,65 @@ static NSArray<NSArray<NSString *> *> *NineDFrameTable(void) {
 
 + (void)clearSessionFrameForPc:(NSString *)pcUuid appId:(NSString *)appId {
     [self storeFrame:nil forKey:[self sessionKeyForPc:pcUuid appId:appId]];
+}
+
+#pragma mark - Running app / picker request notes
+
++ (void)noteRunningApp:(NSString *)appId forPc:(NSString *)pcUuid {
+    if (pcUuid.length == 0) {
+        return;
+    }
+    NSString *value = appId.length > 0 ? appId : @"0";
+    NSMutableDictionary *notes = NineDFrameNotes();
+    @synchronized (notes) {
+        notes[[@"run_" stringByAppendingString:pcUuid]] = value;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[NSNotificationCenter defaultCenter] postNotificationName:NineDRunningAppNotedNotification object:nil];
+    });
+}
+
++ (NSString *)takeNotedRunningAppForPc:(NSString *)pcUuid {
+    if (pcUuid.length == 0) {
+        return nil;
+    }
+    NSString *key = [@"run_" stringByAppendingString:pcUuid];
+    NSMutableDictionary *notes = NineDFrameNotes();
+    @synchronized (notes) {
+        NSString *value = notes[key];
+        [notes removeObjectForKey:key];
+        return value;
+    }
+}
+
++ (void)requestPickerForPc:(NSString *)pcUuid appId:(NSString *)appId {
+    if (pcUuid.length == 0 || appId.length == 0) {
+        return;
+    }
+    NSMutableDictionary *notes = NineDFrameNotes();
+    @synchronized (notes) {
+        notes[[@"pick_" stringByAppendingString:pcUuid]] = @[appId, [NSDate date]];
+    }
+}
+
++ (BOOL)takePickerRequestForPc:(NSString *)pcUuid appId:(NSString **)appId {
+    if (pcUuid.length == 0) {
+        return NO;
+    }
+    NSString *key = [@"pick_" stringByAppendingString:pcUuid];
+    NSArray *request = nil;
+    NSMutableDictionary *notes = NineDFrameNotes();
+    @synchronized (notes) {
+        request = notes[key];
+        [notes removeObjectForKey:key];
+    }
+    if (request.count != 2 || -[(NSDate *)request[1] timeIntervalSinceNow] > kNineDPickerRequestMaxAge) {
+        return NO;
+    }
+    if (appId != NULL) {
+        *appId = request[0];
+    }
+    return YES;
 }
 
 #pragma mark - Picker

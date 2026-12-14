@@ -691,6 +691,31 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     });
 }
 
+#if TARGET_OS_IOS
+// 9D Mobile: a resume found the game no longer running (StreamManager launched nothing):
+// back to the PC list, which shows the frame picker once it has the PC's fresh app list
+- (void) nineDLaunchNeedsFramePicker {
+    Log(LOG_I, @"9D: game not running any more, back to the frame picker");
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        // Allow the display to go to sleep now
+        [UIApplication sharedApplication].idleTimerDisabled = NO;
+        self->_nineDConnected = NO;
+        [NineDMobile showToast:NineDText(@"frame_not_running")];
+        // The PC can answer before the push of this screen has finished: pop after it
+        id<UIViewControllerTransitionCoordinator> coordinator = self.transitionCoordinator;
+        if (coordinator != nil) {
+            [coordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+                [self returnToMainFrame];
+            }];
+        }
+        else {
+            [self returnToMainFrame];
+        }
+    });
+}
+#endif
+
 - (void)rumble:(unsigned short)controllerNumber lowFreqMotor:(unsigned short)lowFreqMotor highFreqMotor:(unsigned short)highFreqMotor {
     Log(LOG_I, @"Rumble on gamepad %d: %04x %04x", controllerNumber, lowFreqMotor, highFreqMotor);
     
@@ -1032,6 +1057,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
             Log(LOG_I, @"9D: game closed on the PC");
             // The next start is a fresh launch: the frame is chosen again
             [NineDFrame clearSessionFrameForPc:pcUuid appId:appId];
+            // ...and the PC list screen must offer a launch, not "Resume App"
+            [NineDFrame noteRunningApp:@"0" forPc:pcUuid];
         }
     });
 }

@@ -58,6 +58,9 @@ static BOOL sNineDAutoChainDone;
 // first, a running session is resumed with the frame it was launched with
 - (void) nineDLaunchApp:(TemporaryApp*)app view:(UIView*)view;
 - (void) nineDResumeApp:(TemporaryApp*)app;
+// What the stream screen learned about the PC's running app (NineDFrame notes)
+- (void) nineDApplyNotedRunningApps;
+- (void) nineDShowRequestedPickerForHost:(TemporaryHost*)host;
 @end
 #endif
 
@@ -399,6 +402,8 @@ static NSMutableSet* hostList;
                 // 9D Mobile: only a fresh app list may start the game by itself
                 [self hideLoadingFrame: ^{
                     [self nineDTryAutoStartForHost:host];
+                    // A resume that found the game not running asks for the frame now
+                    [self nineDShowRequestedPickerForHost:host];
                 }];
 #else
                 [self hideLoadingFrame: nil];
@@ -1661,6 +1666,13 @@ static NSMutableSet* hostList;
                                                object: nil];
     // ...or before (cold start, or while streaming)
     [self nineDHandlePendingQrLink];
+
+    // 9D Mobile: "Quit game" finishes on the PC after the stream screen has gone
+    [[NSNotificationCenter defaultCenter] addObserver: self
+                                             selector: @selector(nineDApplyNotedRunningApps)
+                                                 name: NineDRunningAppNotedNotification
+                                               object: nil];
+    [self nineDApplyNotedRunningApps];
 #endif
 }
 
@@ -1679,6 +1691,10 @@ static NSMutableSet* hostList;
     // this view via an error dialog from the stream
     // view, so we won't get a return to active notification
     // for that which would normally fire beginForegroundRefresh.
+#if TARGET_OS_IOS
+    // 9D Mobile: first what the stream screen learned (the refresh below may correct it)
+    [self nineDApplyNotedRunningApps];
+#endif
     [self beginForegroundRefresh];
 }
 
@@ -2158,6 +2174,8 @@ static NSMutableSet* hostList;
         Log(LOG_I, @"9D frame picker: %@", frame);
         [NineDFrame setLastChoice:frame forPc:pcUuid];
         if ([self prepareToStreamApp:app nineDFrame:frame]) {
+            // StreamManager checks the PC's fresh state: a game that runs already keeps its frame
+            self->_streamConfig.nineDFromPicker = YES;
             [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
         }
     }];
@@ -2168,8 +2186,55 @@ static NSMutableSet* hostList;
     NSString* frame = [NineDFrame sessionFrameForPc:app.host.uuid appId:app.id];
     Log(LOG_I, @"9D resume with frame %@", frame != nil ? frame : @"(unknown)");
     if ([self prepareToStreamApp:app nineDFrame:frame]) {
+        // StreamManager checks the PC's fresh state: no game running = back to the picker
+        _streamConfig.nineDResume = YES;
         [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
     }
+}
+
+// Copies what the stream screen learned (launch / resume / quit) into the cached
+// host.currentGame, so the next tap offers the right thing before discovery polls again
+- (void) nineDApplyNotedRunningApps {
+    NSArray* hosts;
+    @synchronized (hostList) {
+        hosts = [hostList allObjects];
+    }
+    for (TemporaryHost* host in hosts) {
+        NSString* running = [NineDFrame takeNotedRunningAppForPc:host.uuid];
+        if (running == nil) {
+            continue;
+        }
+        Log(LOG_I, @"9D: %@ runs app %@ (noted by the stream screen)", host.name, running);
+        host.currentGame = running;
+        if (host == _selectedHost) {
+            [self updateAppsForHost:host];
+        }
+    }
+}
+
+// Called with the PC's fresh app list: a resume found the game not running, so the
+// player chooses the frame for a fresh launch now
+- (void) nineDShowRequestedPickerForHost:(TemporaryHost*)host {
+    NSString* appId = nil;
+    if (host == nil || ![NineDFrame takePickerRequestForPc:host.uuid appId:&appId]) {
+        return;
+    }
+    if (_background || self.view.window == nil || currentPosition != FrontViewPositionLeft) {
+        return;
+    }
+    TemporaryApp* game = nil;
+    for (TemporaryApp* app in host.appList) {
+        if ([app.id isEqualToString:appId] && [NineDMobile isNineDAppName:app.name]) {
+            game = app;
+            break;
+        }
+    }
+    if (game == nil || [host.currentGame isEqualToString:game.id]) {
+        // Gone, or running again meanwhile (a tap resumes it then)
+        return;
+    }
+    Log(LOG_I, @"9D: game not running on %@, showing the frame picker", host.name);
+    [self nineDLaunchApp:game view:nil];
 }
 
 #pragma mark - 9D Mobile lock (only the 9D game, only QR-paired PCs)
