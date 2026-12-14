@@ -52,7 +52,7 @@ jobs:
 
       - name: Select Xcode 27
         run: |
-          XCODE_APP=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          XCODE_APP=$(ls -d /Applications/Xcode_27.1.app 2>/dev/null || ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)  # 27.1 = image default; 27.2 fails with "Redefinition of module SwiftBridging"
           if [ -n "$XCODE_APP" ]; then
             sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           else
@@ -107,7 +107,7 @@ jobs:
 
       - name: Select Xcode 27
         run: |
-          XCODE_APP=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          XCODE_APP=$(ls -d /Applications/Xcode_27.1.app 2>/dev/null || ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)  # 27.1 = image default; 27.2 fails with "Redefinition of module SwiftBridging"
           if [ -n "$XCODE_APP" ]; then
             sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           else
@@ -220,7 +220,7 @@ jobs:
 
       - name: Select Xcode 27
         run: |
-          XCODE_APP=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          XCODE_APP=$(ls -d /Applications/Xcode_27.1.app 2>/dev/null || ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)  # 27.1 = image default; 27.2 fails with "Redefinition of module SwiftBridging"
           if [ -n "$XCODE_APP" ]; then
             sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           else
