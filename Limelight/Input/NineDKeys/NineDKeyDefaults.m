@@ -81,6 +81,7 @@ static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
         @"nd_camera_speed_fast": @"Fast",
 
         @"nd_quit_title": @"Leave the game?",
+        @"nd_quit_switch": @"Switch / open client",
         @"nd_quit_game": @"Quit game (close it on the PC)",
         @"nd_quit_leave": @"Leave for now (keep it running)",
         @"nd_quit_cancel": @"Cancel",
@@ -194,6 +195,7 @@ static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
         @"nd_camera_speed_fast": @"Nhanh",
 
         @"nd_quit_title": @"Rời game?",
+        @"nd_quit_switch": @"Đổi / mở thêm client",
         @"nd_quit_game": @"Thoát game (đóng trên PC)",
         @"nd_quit_leave": @"Tạm rời (giữ game chạy)",
         @"nd_quit_cancel": @"Huỷ",

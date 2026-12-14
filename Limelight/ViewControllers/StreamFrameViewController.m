@@ -900,6 +900,11 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:NineDText(@"nd_quit_title")
                                                                    message:nil
                                                             preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:NineDText(@"nd_quit_switch")
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction* action) {
+        [self nineDSendClientSwitchKey];
+    }]];
     [alert addAction:[UIAlertAction actionWithTitle:NineDText(@"nd_quit_game")
                                               style:UIAlertActionStyleDestructive
                                             handler:^(UIAlertAction* action) {
@@ -915,6 +920,24 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
                                               style:UIAlertActionStyleCancel
                                             handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
+}
+
+// "Switch / open client": the 9D launcher on the PC (--mobile-play) opens or closes
+// its client switch screen on F24 (contract: 9D-build\tools\launcher\MOBILE-CLIENT-SWITCH.md).
+// VK_F24 = 0x87, sent as 0x8000 | VK like every other key, no modifiers,
+// key down then key up ~50 ms later. The dialog already released every held key.
+- (void)nineDSendClientSwitchKey {
+    if (_nineDQuitting) {
+        return;
+    }
+    static const short kNineDSwitchKey = (short)(0x8000 | 0x87);
+    Log(LOG_I, @"9D: client switch key (F24)");
+    LiSendKeyboardEvent(kNineDSwitchKey, KEY_ACTION_DOWN, 0);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        // Harmless if the stream has stopped meanwhile (moonlight-common-c ignores it)
+        LiSendKeyboardEvent(kNineDSwitchKey, KEY_ACTION_UP, 0);
+    });
 }
 
 // Stops the stream, then asks the PC to close the game (/cancel) off the main thread
