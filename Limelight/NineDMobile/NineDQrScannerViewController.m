@@ -95,7 +95,7 @@
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _completion = [completion copy];
-        _sessionQueue = dispatch_queue_create("online.ninedragons.mobile.qrscanner", DISPATCH_QUEUE_SERIAL);
+        _sessionQueue = dispatch_queue_create("9D.online.mobile.qrscanner", DISPATCH_QUEUE_SERIAL);
         self.modalPresentationStyle = UIModalPresentationFullScreen;
     }
     return self;

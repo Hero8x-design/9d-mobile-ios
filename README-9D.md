@@ -12,7 +12,7 @@ PC chạy game và Sunshine, điện thoại nhận hình và gửi thao tác qu
 
 | Tính năng | Ghi chú |
 |---|---|
-| Tên app "9D Mobile", bundle id `online.ninedragons.mobile`, bản 1.1.0 (build 2) | chỉ app iOS; bản tvOS giữ nguyên |
+| Tên app "9D Mobile", bundle id `9D.online.mobile`, bản 1.1.0 (build 2) | chỉ app iOS; bản tvOS giữ nguyên |
 | Nút phím 9D trên màn hình | kéo thả, đổi cỡ, ẩn/hiện trong Cài đặt |
 | Ghép bằng mã QR (`ninedm://pair?...` hoặc `9dm://pair?...`) | nút **Quét QR** ở màn danh sách PC (nhận cả 2 kiểu). App Camera chỉ mở được app với `ninedm://` (Apple bắt tên scheme bắt đầu bằng chữ cái) |
 | Ghép tay (không dùng QR) | thêm PC hoặc bấm vào PC chưa ghép → điện thoại hiện mã PIN → gõ mã đó vào hàng PIN của launcher 9D. Chỉ khi ghép bằng QR/link app mới xưng tên "9DMobile" (launcher tự trả lời tên này); ghép tay thì xưng tên máy, để launcher không tự gửi nhầm mã của QR |
@@ -58,7 +58,7 @@ Cần tài khoản **Apple Developer Program** (99 USD/năm). Làm lần lượt
 
 ### 2. Tạo App ID
 *Certificates, Identifiers & Profiles* → **Identifiers** → **+** → *App IDs* → *App* →
-Bundle ID kiểu **Explicit** = `online.ninedragons.mobile`, mô tả "9D Mobile". Không cần bật thêm Capability nào.
+Bundle ID kiểu **Explicit** = `9D.online.mobile`, mô tả "9D Mobile". Không cần bật thêm Capability nào.
 
 ### 3. Tạo chứng chỉ Apple Distribution (file .p12)
 Trên Mac:
@@ -70,13 +70,13 @@ Trên Mac:
 4. Đổi file sang base64 (một dòng): `base64 -i chungchi.p12 | pbcopy` → dán vào secret `IOS_DIST_CERT_P12_BASE64`.
 
 ### 4. Tạo Provisioning Profile (App Store)
-**Profiles** → **+** → *Distribution* → **App Store Connect** → chọn App ID `online.ninedragons.mobile` →
+**Profiles** → **+** → *Distribution* → **App Store Connect** → chọn App ID `9D.online.mobile` →
 chọn chứng chỉ ở bước 3 → đặt tên (vd. "9D Mobile App Store") → tải file `.mobileprovision`.
 `base64 -i 9D_Mobile_App_Store.mobileprovision | pbcopy` → secret `IOS_PROFILE_BASE64`.
 
 ### 5. Tạo app trên App Store Connect
 <https://appstoreconnect.apple.com> → **Apps** → **+** → *New App* → iOS, tên "9D Mobile",
-Bundle ID `online.ninedragons.mobile`, SKU tùy ý (vd. `9dmobile`).
+Bundle ID `9D.online.mobile`, SKU tùy ý (vd. `9dmobile`).
 
 ### 6. Tạo API key App Store Connect
 App Store Connect → **Users and Access** → **Integrations** → **App Store Connect API** → **Team Keys** → **+** →
@@ -135,7 +135,7 @@ the PC runs the game and Sunshine, the phone shows the video and sends input ove
 
 ## What is different from Moonlight
 
-- App name "9D Mobile", bundle id `online.ninedragons.mobile`, version 1.1.0 (build 2), iOS app only (tvOS unchanged).
+- App name "9D Mobile", bundle id `9D.online.mobile`, version 1.1.0 (build 2), iOS app only (tvOS unchanged).
 - On-screen 9D keys (move, resize, show/hide in Settings).
 - QR pairing (`ninedm://pair?...` or `9dm://pair?...`): **Scan QR** button on the PC list (both forms). The Camera app
   can open the app only for `ninedm://` (Apple requires a scheme that starts with a letter).
@@ -181,15 +181,15 @@ You need an **Apple Developer Program** membership (99 USD/year).
 
 1. **Team ID**: <https://developer.apple.com/account> → *Membership details* → Team ID → secret `APPLE_TEAM_ID`.
 2. **App ID**: *Certificates, Identifiers & Profiles* → Identifiers → + → App IDs → App → Explicit bundle id
-   `online.ninedragons.mobile`. No extra capabilities.
+   `9D.online.mobile`. No extra capabilities.
 3. **Apple Distribution certificate (.p12)**: Keychain Access → Certificate Assistant → *Request a Certificate From a
    Certificate Authority* (saved to disk) → developer site → Certificates → + → **Apple Distribution** → upload the
    request → download the `.cer` and double-click it → in Keychain Access export the "Apple Distribution: …" certificate as
    `.p12` with a password (secret `IOS_DIST_CERT_PASSWORD`) → `base64 -i cert.p12 | pbcopy` → secret `IOS_DIST_CERT_P12_BASE64`.
-4. **Provisioning profile**: Profiles → + → Distribution → **App Store Connect** → App ID `online.ninedragons.mobile` →
+4. **Provisioning profile**: Profiles → + → Distribution → **App Store Connect** → App ID `9D.online.mobile` →
    the certificate from step 3 → download → `base64 -i profile.mobileprovision | pbcopy` → secret `IOS_PROFILE_BASE64`.
 5. **App record**: <https://appstoreconnect.apple.com> → Apps → + → New App → iOS, name "9D Mobile",
-   bundle id `online.ninedragons.mobile`, any SKU.
+   bundle id `9D.online.mobile`, any SKU.
 6. **App Store Connect API key**: Users and Access → Integrations → App Store Connect API → Team Keys → + →
    role **App Manager** → download `AuthKey_XXXXXXXXXX.p8` (only once!) → Key ID → secret `ASC_KEY_ID`, Issuer ID →
    secret `ASC_ISSUER_ID`, `base64 -i AuthKey_XXXXXXXXXX.p8 | pbcopy` → secret `ASC_KEY_P8_BASE64`.

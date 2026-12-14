@@ -1354,7 +1354,7 @@
 					"$(PROJECT_DIR)/libs/libexpat/lib/iOS-Sim",
 				);
 				MARKETING_VERSION = 1.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = online.ninedragons.mobile;
+				PRODUCT_BUNDLE_IDENTIFIER = 9D.online.mobile;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE = "";
 				SKIP_INSTALL = NO;
@@ -1407,7 +1407,7 @@
 					"$(PROJECT_DIR)/libs/libexpat/lib/iOS-Sim",
 				);
 				MARKETING_VERSION = 1.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = online.ninedragons.mobile;
+				PRODUCT_BUNDLE_IDENTIFIER = 9D.online.mobile;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE = "";
 				PROVISIONING_PROFILE_SPECIFIER = "$(NINED_PROFILE_SPECIFIER)";

@@ -190,7 +190,7 @@ jobs:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      BUNDLE_ID: online.ninedragons.mobile
+      BUNDLE_ID: 9D.online.mobile
     steps:
       - name: Work paths
         run: |
@@ -258,7 +258,7 @@ jobs:
           security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
           rm -f "$CERT_PATH"
 
-          # App Store provisioning profile for online.ninedragons.mobile
+          # App Store provisioning profile for 9D.online.mobile
           PROFILE_PATH="$RUNNER_TEMP/9d.mobileprovision"
           printf '%s' "$IOS_PROFILE_BASE64" | base64 --decode > "$PROFILE_PATH"
           security cms -D -i "$PROFILE_PATH" > "$RUNNER_TEMP/profile.plist"
