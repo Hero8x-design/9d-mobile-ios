@@ -1,5 +1,5 @@
 /* Localized versions of Info.plist keys */
 
-CFBundleDisplayName = "9D Mobile";
-NSCameraUsageDescription = "9D Mobile uses the camera to scan the pairing QR code shown by the 9D launcher on your PC.";
-NSLocalNetworkUsageDescription = "9D Mobile uses the local network to connect to your PC and play Cửu Long Tranh Bá.";
+CFBundleDisplayName = "9D Remote";
+NSCameraUsageDescription = "9D Remote uses the camera to scan the pairing QR code shown by the 9D launcher on your PC.";
+NSLocalNetworkUsageDescription = "9D Remote uses the local network to connect to your PC and play Cửu Long Tranh Bá.";

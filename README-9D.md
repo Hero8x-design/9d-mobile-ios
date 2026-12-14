@@ -4,6 +4,7 @@
 
 9D Mobile là bản sửa của **Moonlight iOS** để chơi **Cửu Long Tranh Bá** (9D) trên iPhone/iPad:
 PC chạy game và Sunshine, điện thoại nhận hình và gửi thao tác qua mạng LAN.
+Từ bản 1.2.0, tên app hiện trên điện thoại là **9D Remote** (mã nguồn, bundle id và tên ghép "9DMobile" giữ nguyên).
 
 - Mã gốc: <https://github.com/moonlight-stream/moonlight-ios>
 - Giấy phép: **GNU GPL v3** (xem `LICENSE.txt`). Bản sửa này cũng theo GPL v3: ai nhận app thì có quyền nhận mã nguồn.
@@ -12,18 +13,37 @@ PC chạy game và Sunshine, điện thoại nhận hình và gửi thao tác qu
 
 | Tính năng | Ghi chú |
 |---|---|
-| Tên app "9D Mobile", bundle id `9D.online.mobile`, bản 1.1.0 (build 2) | chỉ app iOS; bản tvOS giữ nguyên |
+| Tên app "9D Remote" (trước là "9D Mobile"), bundle id `9D.online.mobile`, bản 1.2.0 (build 3) | chỉ app iOS; không phát hành bản tvOS |
+| Chỉ dùng cho game 9D | xem mục **Khóa chỉ dùng cho 9D** bên dưới |
 | Nút phím 9D trên màn hình | kéo thả, đổi cỡ, ẩn/hiện trong Cài đặt |
-| Ghép bằng mã QR (`ninedm://pair?...` hoặc `9dm://pair?...`) | nút **Quét QR** ở màn danh sách PC (nhận cả 2 kiểu). App Camera chỉ mở được app với `ninedm://` (Apple bắt tên scheme bắt đầu bằng chữ cái) |
-| Ghép tay (không dùng QR) | thêm PC hoặc bấm vào PC chưa ghép → điện thoại hiện mã PIN → gõ mã đó vào hàng PIN của launcher 9D. Chỉ khi ghép bằng QR/link app mới xưng tên "9DMobile" (launcher tự trả lời tên này); ghép tay thì xưng tên máy, để launcher không tự gửi nhầm mã của QR |
+| Ghép bằng mã QR (`ninedm://pair?...` hoặc `9dm://pair?...`) | nút **Quét QR** ở màn danh sách PC (nhận cả 2 kiểu). App Camera chỉ mở được app với `ninedm://` (Apple bắt tên scheme bắt đầu bằng chữ cái). Khi ghép bằng QR/link app xưng tên "9DMobile" (launcher tự trả lời tên này) |
 | Chạm để click | mặc định chạm đúng chỗ ngón tay (chạm tuyệt đối), tắt tay cầm ảo; đổi lại được trong Cài đặt |
 | Vào thẳng game | mở app từ biểu tượng → tự vào Cửu Long Tranh Bá trên PC quen |
 | Phủ kín màn | cắt viền cho đầy màn (kể cả tai thỏ), nút ⛶ bật/tắt ngay khi chơi |
 | Tự chọn độ phân giải | 1080p nếu màn ≥ 1920 điểm ảnh, không thì 720p, 60 FPS |
-| Chỉ hiện Cửu Long Tranh Bá | giữ phím trên PC → **Xem tất cả ứng dụng** để thấy hết |
 | Nút Kết thúc / vuốt từ mép trái | hỏi: Thoát game (đóng trên PC) / Tạm rời / Huỷ |
 
 Các công tắc nằm cuối trang **Cài đặt** (bánh răng).
+
+## Khóa chỉ dùng cho 9D
+
+App iOS chỉ dùng được cho Cửu Long Tranh Bá, không dùng làm Moonlight thường được:
+
+- **Chỉ một ứng dụng**: lưới ứng dụng chỉ hiện mục Sunshine tên "Cửu Long Tranh Bá". Đã bỏ "Xem tất cả ứng dụng",
+  "Ẩn/Hiện ứng dụng" và công tắc "Chỉ hiện Cửu Long Tranh Bá" trong Cài đặt (luôn bật). Không còn chuyện PC không có mục 9D
+  thì hiện hết ứng dụng: lấy xong danh sách ứng dụng mà PC không có mục 9D thì app báo lỗi (Anh/Việt) và quay về danh sách PC.
+- **Tiếp tục / thoát rồi mở**: chỉ "Tiếp tục" được game 9D; ứng dụng khác đang chạy trên PC chỉ có thể "Quit Running App and Start"
+  (đóng nó rồi mở game 9D).
+- **Kiểm tra cuối**: ngay trước khi mở hoặc tiếp tục, app hỏi lại PC danh sách ứng dụng mới nhất: mã ứng dụng (app id) phải là
+  mục tên Cửu Long Tranh Bá; nếu PC đang chạy một ứng dụng (tiếp tục) thì ứng dụng đó cũng phải là game 9D. Mọi đường
+  (chạm, giữ, vào thẳng game, phím tắt biểu tượng, link) đều qua bước này. Thêm một chốt chặn cuối khi tạo yêu cầu launch/resume.
+- **Chỉ PC ghép bằng QR**: bỏ "Thêm PC bằng địa chỉ IP" (ô dấu +) và tắt tự dò PC trong mạng LAN (mDNS). PC đã lưu vẫn được
+  hỏi trạng thái như cũ. Ghép chỉ bằng mã PIN có sẵn trong QR của launcher 9D; bấm vào PC chưa ghép mà không có QR thì app nhắc
+  mở launcher 9D → "Chơi trên điện thoại" → **Quét QR**. Nếu PC đổi địa chỉ IP thì quét lại QR (app tự cập nhật địa chỉ).
+- PC đã ghép từ trước vẫn dùng bình thường nếu có mục Cửu Long Tranh Bá.
+- Launcher 9D (phía PC) chỉ để lại một ứng dụng 9D trong Sunshine (xóa "Desktop" và "Steam Big Picture"); phần này nằm ở launcher,
+  không nằm trong repo này.
+- Bản tvOS ("Moonlight TV") không có khóa này và không được build/phát hành.
 
 ## Tự build (máy Mac)
 
@@ -43,8 +63,7 @@ Chạy thử trên iPhone thật: trong Xcode chọn target **Moonlight** → *S
 
 File `.github/workflows/9d-ios.yml`:
 
-- **Mỗi lần push**: build thử cho Simulator iOS (không cần chứng chỉ), thêm một bản build thử tvOS Simulator để
-  bắt lỗi ở các file dùng chung (tải thêm nền tảng tvOS vài GB; tắt bằng biến `NINED_SKIP_TVOS` = `true`).
+- **Mỗi lần push**: build thử cho Simulator iOS (không cần chứng chỉ). Không build tvOS (không phát hành bản tvOS).
   Push mới hủy lần build push cũ của cùng nhánh.
 - **Actions → 9D iOS → Run workflow**: build bản Release, ký, tải lên TestFlight. Lần chạy tay không bao giờ bị hủy
   bởi push; chạy tay lần 2 thì chờ lần 1 xong. Chỉ chạy khi đã có đủ 7 secret dưới đây (thiếu thì bỏ qua và báo cảnh báo).
@@ -75,8 +94,8 @@ chọn chứng chỉ ở bước 3 → đặt tên (vd. "9D Mobile App Store") �
 `base64 -i 9D_Mobile_App_Store.mobileprovision | pbcopy` → secret `IOS_PROFILE_BASE64`.
 
 ### 5. Tạo app trên App Store Connect
-<https://appstoreconnect.apple.com> → **Apps** → **+** → *New App* → iOS, tên "9D Mobile",
-Bundle ID `9D.online.mobile`, SKU tùy ý (vd. `9dmobile`).
+<https://appstoreconnect.apple.com> → **Apps** → **+** → *New App* → iOS, tên "9D Remote"
+(nếu đã tạo với tên "9D Mobile" thì đổi ở *App Information*), Bundle ID `9D.online.mobile`, SKU tùy ý (vd. `9dmobile`).
 
 ### 6. Tạo API key App Store Connect
 App Store Connect → **Users and Access** → **Integrations** → **App Store Connect API** → **Team Keys** → **+** →
@@ -129,27 +148,47 @@ Nếu ảnh `macos-26` chưa có Xcode 27, vào **Settings → Secrets and varia
 
 9D Mobile is a modified **Moonlight iOS** for playing **Cửu Long Tranh Bá** (Nine Dragons) on iPhone/iPad:
 the PC runs the game and Sunshine, the phone shows the video and sends input over the LAN.
+Since 1.2.0 the app is shown on the phone as **9D Remote** (source, bundle id and the "9DMobile" pairing name are unchanged).
 
 - Upstream: <https://github.com/moonlight-stream/moonlight-ios>
 - License: **GNU GPL v3** (see `LICENSE.txt`). These changes are GPL v3 as well; whoever receives the app may get the source.
 
 ## What is different from Moonlight
 
-- App name "9D Mobile", bundle id `9D.online.mobile`, version 1.1.0 (build 2), iOS app only (tvOS unchanged).
+- App name "9D Remote" (was "9D Mobile"), bundle id `9D.online.mobile`, version 1.2.0 (build 3), iOS app only (no tvOS release).
+- Works only for the 9D game: see **9D-only lock** below.
 - On-screen 9D keys (move, resize, show/hide in Settings).
 - QR pairing (`ninedm://pair?...` or `9dm://pair?...`): **Scan QR** button on the PC list (both forms). The Camera app
-  can open the app only for `ninedm://` (Apple requires a scheme that starts with a letter).
-- Manual pairing (no QR): add the PC or tap an unpaired PC → the phone shows a PIN → type it in the 9D launcher's PIN row.
-  The app names itself "9DMobile" only when it pairs with a QR/link PIN (the launcher answers that name by itself);
-  a manual pairing sends the device name, so the launcher never sends it the QR's PIN by mistake.
+  can open the app only for `ninedm://` (Apple requires a scheme that starts with a letter). With a QR/link PIN the app
+  names itself "9DMobile" (the launcher answers that name by itself).
 - Touch: by default a tap clicks where the finger is (absolute touch) and the on-screen gamepad is off; both can be changed in Settings.
 - Auto start: opening the app from its icon starts Cửu Long Tranh Bá on the usual PC.
 - Fill screen (crop to fill, also under the notch), toggled live with the ⛶ key.
 - Automatic resolution: 1080p when the screen has ≥ 1920 pixels on its long side, else 720p, 60 FPS.
-- Show only Cửu Long Tranh Bá: long-press the PC → **View All Apps** to see everything.
 - Exit key / left-edge swipe: Quit game (close it on the PC) / Leave for now / Cancel.
 
 The switches are at the bottom of **Settings** (gear button).
+
+## 9D-only lock
+
+The iOS app works only for Cửu Long Tranh Bá; it cannot be used as a general Moonlight client:
+
+- **One app only**: the app grid shows only the Sunshine entry named "Cửu Long Tranh Bá". "View All Apps", "Hide/Show App"
+  and the Settings switch "Show only Cửu Long Tranh Bá" are gone (always on). There is no fallback to all apps any more: when
+  the fetched app list has no 9D entry, the app shows a message (English/Vietnamese) and goes back to the PC list.
+- **Resume / quit and start**: only the 9D game can be resumed; another app running on the PC can only be quit with
+  "Quit Running App and Start" (then the 9D game starts).
+- **Final check**: right before a launch or resume the app asks the PC for a fresh app list: the app id must be the entry
+  named Cửu Long Tranh Bá, and for a resume the PC's current game must be the 9D game too. Every path (tap, long press,
+  auto start, home screen shortcut, link) goes through it. The launch/resume request itself has one more backstop.
+- **QR-paired PCs only**: no "Add PC by IP address" (+ tile) and no LAN auto-discovery (mDNS). Saved PCs are still polled.
+  Pairing works only with the PIN preset in the 9D launcher's QR code; tapping an unpaired PC without a QR shows a short
+  message: open the 9D launcher → "Play on phone" → **Scan QR**. If the PC's IP address changes, scan the QR again (the app
+  updates the address).
+- PCs paired before keep working if they have the Cửu Long Tranh Bá entry.
+- The 9D launcher (PC side) keeps only the 9D app in Sunshine (deletes "Desktop" and "Steam Big Picture"); that part lives in
+  the launcher, not in this repository.
+- The tvOS target ("Moonlight TV") has no lock and is neither built by CI nor released.
 
 ## Building (Mac)
 
@@ -169,9 +208,8 @@ On a real iPhone: target **Moonlight** → *Signing & Capabilities* → pick you
 
 `.github/workflows/9d-ios.yml`:
 
-- **Every push**: unsigned iOS Simulator build, plus a tvOS Simulator build that checks the shared files (downloads the
-  tvOS platform, several GB; skip it with the variable `NINED_SKIP_TVOS` = `true`). A new push cancels the older push run
-  of the same branch.
+- **Every push**: unsigned iOS Simulator build. No tvOS build (tvOS is never released). A new push cancels the older push
+  run of the same branch.
 - **Actions → 9D iOS → Run workflow**: Release archive, signing, TestFlight upload. Manual runs are never cancelled by a
   push; a second manual run waits for the first. Runs only when all 7 secrets below exist (otherwise skipped with a warning).
 - The signed `.ipa` is **not** kept under *Artifacts* (anyone can download artifacts of a public repo). On failure only the
@@ -188,8 +226,8 @@ You need an **Apple Developer Program** membership (99 USD/year).
    `.p12` with a password (secret `IOS_DIST_CERT_PASSWORD`) → `base64 -i cert.p12 | pbcopy` → secret `IOS_DIST_CERT_P12_BASE64`.
 4. **Provisioning profile**: Profiles → + → Distribution → **App Store Connect** → App ID `9D.online.mobile` →
    the certificate from step 3 → download → `base64 -i profile.mobileprovision | pbcopy` → secret `IOS_PROFILE_BASE64`.
-5. **App record**: <https://appstoreconnect.apple.com> → Apps → + → New App → iOS, name "9D Mobile",
-   bundle id `9D.online.mobile`, any SKU.
+5. **App record**: <https://appstoreconnect.apple.com> → Apps → + → New App → iOS, name "9D Remote"
+   (if it was created as "9D Mobile", rename it under *App Information*), bundle id `9D.online.mobile`, any SKU.
 6. **App Store Connect API key**: Users and Access → Integrations → App Store Connect API → Team Keys → + →
    role **App Manager** → download `AuthKey_XXXXXXXXXX.p8` (only once!) → Key ID → secret `ASC_KEY_ID`, Issuer ID →
    secret `ASC_ISSUER_ID`, `base64 -i AuthKey_XXXXXXXXXX.p8 | pbcopy` → secret `ASC_KEY_P8_BASE64`.

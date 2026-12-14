@@ -13,6 +13,10 @@
 #import "TemporaryApp.h"
 #import "ServerInfoResponse.h"
 
+#if TARGET_OS_IOS
+#import "NineDMobile.h"
+#endif
+
 #include <libxml2/libxml/xmlreader.h>
 #include <string.h>
 
@@ -354,10 +358,18 @@ static int encodeGcmap(int mask, int aspectMilli) {
 }
 
 - (NSURLRequest*) newLaunchOrResumeRequest:(NSString*)verb config:(StreamConfiguration*)config {
+#if TARGET_OS_IOS
+    // 9D Mobile: backstop of the 9D-only lock (StreamManager checks the PC's app list first):
+    // never ask the PC to launch or resume anything but the 9D game
+    if (![NineDMobile isNineDAppName:config.appName]) {
+        Log(LOG_E, @"9D lock: refusing to %@ app %@ (%@)", verb, config.appName, config.appID);
+        return nil;
+    }
+#endif
     if (![self ensureHttpsUrlPopulated:NO]) {
         return nil;
     }
-    
+
     // Using an FPS value over 60 causes SOPS to default to 720p60,
     // so force it to 0 to ensure the correct resolution is set. We
     // used to use 60 here but that locked the frame rate to 60 FPS

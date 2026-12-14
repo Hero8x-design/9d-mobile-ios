@@ -17,7 +17,75 @@
 #import "HttpRequest.h"
 #import "IdManager.h"
 
+#if TARGET_OS_IOS
+#import "AppListResponse.h"
+#import "TemporaryApp.h"
+#import "NineDMobile.h"
+#import "NineDKeyDefaults.h"
+#endif
+
 #include <Limelight.h>
+
+#if TARGET_OS_IOS
+// 9D Mobile: last check before anything is launched or resumed on the PC (every UI path,
+// shortcut, link and auto start ends here). Looks the app id up in the PC's fresh app
+// list: the app must be the 9D game, and a running app that would be resumed must be
+// the 9D game too. Returns nil when the stream may start, else the message to show.
+static NSString* NineDCheckStreamApp(HttpManager* hMan, StreamConfiguration* config,
+                                     NSString* serverState, NSString* currentGame) {
+    // Same retries as ConnectionHelper getAppListForHost (this runs off the main thread)
+    NSSet* appList = nil;
+    for (int i = 0; i < 3 && appList == nil; i++) {
+        if (i > 0) {
+            [NSThread sleepForTimeInterval:1];
+        }
+        AppListResponse* appListResp = [[AppListResponse alloc] init];
+        [hMan executeRequestSynchronously:[HttpRequest requestForResponse:appListResp withUrlRequest:[hMan newAppListRequest]]];
+        if ([appListResp isStatusOk]) {
+            appList = [appListResp getAppList];
+        }
+        if (appList == nil) {
+            Log(LOG_W, @"9D lock: no app list on try %d: %@", i, appListResp.statusMessage);
+        }
+    }
+    if (appList == nil) {
+        return NineDText(@"nd_only_9d_check_failed");
+    }
+
+    BOOL hasNineDApp = NO;
+    NSString* requestedName = nil;
+    NSString* runningName = nil;
+    for (TemporaryApp* app in appList) {
+        if (app.id == nil) {
+            continue;
+        }
+        if ([NineDMobile isNineDAppName:app.name]) {
+            hasNineDApp = YES;
+        }
+        if (config.appID != nil && [app.id isEqualToString:config.appID]) {
+            requestedName = app.name;
+        }
+        if (currentGame != nil && [app.id isEqualToString:currentGame]) {
+            runningName = app.name;
+        }
+    }
+
+    if (!hasNineDApp) {
+        Log(LOG_W, @"9D lock: no 9D app on the PC");
+        return NineDText(@"nd_pc_no_9d");
+    }
+    if (![NineDMobile isNineDAppName:requestedName] || ![NineDMobile isNineDAppName:config.appName]) {
+        Log(LOG_W, @"9D lock: refusing app %@ (%@)", config.appID, requestedName);
+        return NineDText(@"nd_only_9d");
+    }
+    if ([serverState hasSuffix:@"_SERVER_BUSY"] && ![NineDMobile isNineDAppName:runningName]) {
+        // A resume would bring back whatever runs now: only allowed for the 9D game
+        Log(LOG_W, @"9D lock: running app %@ (%@) is not the 9D game", currentGame, runningName);
+        return NineDText(@"nd_only_9d_other_running");
+    }
+    return nil;
+}
+#endif
 
 @implementation StreamManager {
     StreamConfiguration* _config;
@@ -88,7 +156,17 @@
     // Populate the config's version fields from serverinfo
     _config.appVersion = appversion;
     _config.gfeVersion = gfeVersion;
-    
+
+#if TARGET_OS_IOS
+    // 9D Mobile: only the 9D game may be launched or resumed
+    NSString* nineDCurrentGame = [[serverInfoResp getStringTag:TAG_CURRENT_GAME] trim];
+    NSString* nineDError = NineDCheckStreamApp(hMan, _config, serverState, nineDCurrentGame);
+    if (nineDError != nil) {
+        [_callbacks launchFailed:nineDError];
+        return;
+    }
+#endif
+
     // resumeApp and launchApp handle calling launchFailed
     NSString* sessionUrl;
     if ([serverState hasSuffix:@"_SERVER_BUSY"]) {

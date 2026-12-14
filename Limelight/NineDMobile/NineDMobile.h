@@ -17,6 +17,8 @@ FOUNDATION_EXPORT NSString *const NineDAppName;
 FOUNDATION_EXPORT NSString *const NineDAutoStartKey;
 FOUNDATION_EXPORT NSString *const NineDFillScreenKey;
 FOUNDATION_EXPORT NSString *const NineDAutoResolutionKey;
+// 9D Mobile: no longer read, the app grid always shows only the 9D game (kept so
+// Settings can overwrite an old "off" value with YES)
 FOUNDATION_EXPORT NSString *const NineDOnlyGameKey;
 FOUNDATION_EXPORT NSString *const NineDLastPcKey;
 

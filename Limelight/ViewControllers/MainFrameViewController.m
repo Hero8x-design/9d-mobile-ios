@@ -48,6 +48,12 @@ static const NSTimeInterval NINED_AUTO_START_TIMEOUT_SEC = 10;
 static const int NINED_AUTO_PICK_MAX_TICKS = 30;
 // 9D Mobile: auto start runs at most once per app process
 static BOOL sNineDAutoChainDone;
+
+// 9D Mobile: helpers of the 9D-only lock (only the 9D game, only PCs paired with the QR code)
+@interface MainFrameViewController ()
+- (BOOL) nineDHostHasGame:(TemporaryHost*)host;
+- (void) nineDShowLockMessage:(NSString*)message;
+@end
 #endif
 
 #import <VideoToolbox/VideoToolbox.h>
@@ -366,7 +372,19 @@ static NSMutableSet* hostList;
                     [self hideLoadingFrame: nil];
                     return;
                 }
-                
+
+#if TARGET_OS_IOS
+                // 9D Mobile: a PC without the 9D game has nothing to show: say so and go back
+                if (![self nineDHostHasGame:host]) {
+                    Log(LOG_W, @"9D lock: no 9D app on %@", host.name);
+                    [self hideLoadingFrame: ^{
+                        [self showHostSelectionView];
+                        [self nineDShowLockMessage:NineDText(@"nd_pc_no_9d")];
+                    }];
+                    return;
+                }
+#endif
+
                 [self updateAppsForHost:host];
                 [self->_appManager stopRetrieving];
                 [self->_appManager retrieveAssetsFromHost:host];
@@ -607,6 +625,19 @@ static NSMutableSet* hostList;
                 }
                 // Only pair when this was the result of explicit user action
                 else if (view != nil) {
+#if TARGET_OS_IOS
+                    // 9D Mobile: pairing only with the PIN of the 9D launcher's QR code
+                    if (presetPin == nil) {
+                        Log(LOG_I, @"9D lock: %@ is not paired, the launcher's QR code is needed", host.name);
+                        dispatch_async(dispatch_get_main_queue(), ^{
+                            [self hideLoadingFrame:^{
+                                [self showHostSelectionView];
+                                [self nineDShowLockMessage:NineDText(@"nd_pair_need_qr")];
+                            }];
+                        });
+                        return;
+                    }
+#endif
                     Log(LOG_I, @"Trying to pair");
                     // Polling the server while pairing causes the server to screw up
                     [self->_discMan stopDiscoveryBlocking];
@@ -703,17 +734,14 @@ static NSMutableSet* hostList;
         }]];
     }
     else if (host.pairState == PairStatePaired) {
-#if TARGET_OS_IOS
-        // 9D Mobile: also the way out of "Show only Cửu Long Tranh Bá"
-        NSString* viewAllTitle = NineDText(@"nd_view_all_apps");
-#else
-        NSString* viewAllTitle = @"View All Apps";
-#endif
-        [longClickAlert addAction:[UIAlertAction actionWithTitle:viewAllTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+#if !TARGET_OS_IOS
+        // 9D Mobile: no "View All Apps" on iOS, the app only ever shows the 9D game
+        [longClickAlert addAction:[UIAlertAction actionWithTitle:@"View All Apps" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
             self->_showHiddenApps = YES;
             [self hostClicked:host view:view];
         }]];
-        
+#endif
+
 #if !TARGET_OS_TV
         if (host.isNvidiaServerSoftware) {
             [longClickAlert addAction:[UIAlertAction actionWithTitle:@"NVIDIA GameStream End-of-Service" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
@@ -782,6 +810,11 @@ static NSMutableSet* hostList;
 
 - (void) addHostClicked {
     Log(LOG_D, @"Clicked add host");
+#if TARGET_OS_IOS
+    // 9D Mobile: no "Add PC by IP address" (and no add tile, see updateHosts):
+    // PCs are added only with the 9D launcher's QR code
+    [self nineDShowLockMessage:NineDText(@"nd_add_pc_qr_only")];
+#else
     UIAlertController* alertController = [UIAlertController alertControllerWithTitle:@"Add Host Manually" message:@"If Moonlight doesn't find your local gaming PC automatically,\nenter the IP address of your PC" preferredStyle:UIAlertControllerStyleAlert];
     [alertController addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
     [alertController addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
@@ -828,9 +861,21 @@ static NSMutableSet* hostList;
         textField.inlinePredictionType = UITextInlinePredictionTypeNo;
     }];
     [[self activeViewController] presentViewController:alertController animated:YES completion:nil];
+#endif
 }
 
-- (void) prepareToStreamApp:(TemporaryApp *)app {
+// Returns NO (and starts nothing) when the app may not be streamed
+- (BOOL) prepareToStreamApp:(TemporaryApp *)app {
+#if TARGET_OS_IOS
+    // 9D Mobile: single choke point of the 9D-only lock in the UI (tap, long press menu,
+    // quit and start, auto start). StreamManager checks the PC's fresh app list again.
+    if (app == nil || ![NineDMobile isNineDAppName:app.name]) {
+        Log(LOG_W, @"9D lock: refusing to stream %@", app.name);
+        _streamConfig = nil;
+        [NineDMobile showToast:NineDText(@"nd_only_9d")];
+        return NO;
+    }
+#endif
     _streamConfig = [[StreamConfiguration alloc] init];
     _streamConfig.host = app.host.activeAddress;
     _streamConfig.httpsPort = app.host.httpsPort;
@@ -972,6 +1017,8 @@ static NSMutableSet* hostList;
         VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1) && (AVPlayer.availableHDRModes & AVPlayerHDRModeHDR10) != 0) {
         _streamConfig.supportedVideoFormats |= VIDEO_FORMAT_AV1_MAIN10;
     }
+
+    return YES;
 }
 
 - (void)appLongClicked:(TemporaryApp *)app view:(UIView *)view {
@@ -988,10 +1035,26 @@ static NSMutableSet* hostList;
     }
 #endif
 
+#if TARGET_OS_IOS
+    // 9D Mobile: menus only for the 9D game (the grid shows nothing else)
+    if (![NineDMobile isNineDAppName:app.name]) {
+        Log(LOG_W, @"9D lock: no menu for %@", app.name);
+        return;
+    }
+#endif
+
     TemporaryApp* currentApp = [self findRunningApp:app.host];
-    
+
+    // Upstream offers "Resume Running App" for any running app
+    BOOL allowLaunchOrResume = YES;
+#if TARGET_OS_IOS
+    // 9D Mobile: another app running on the PC may only be quit (then the game starts),
+    // never resumed
+    allowLaunchOrResume = (currentApp == nil || [app.id isEqualToString:currentApp.id]);
+#endif
+
     NSString* message;
-    
+
     if (currentApp == nil || [app.id isEqualToString:currentApp.id]) {
         if (app.hidden) {
             message = @"Hidden";
@@ -1009,20 +1072,25 @@ static NSMutableSet* hostList;
                                           message:message
                                           preferredStyle:UIAlertControllerStyleActionSheet];
     
-    [alertController addAction:[UIAlertAction
-                                actionWithTitle:currentApp == nil ? @"Launch App" : ([app.id isEqualToString:currentApp.id] ? @"Resume App" : @"Resume Running App") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
-        if (currentApp != nil) {
-            Log(LOG_I, @"Resuming application: %@", currentApp.name);
-            [self prepareToStreamApp:currentApp];
-        }
-        else {
-            Log(LOG_I, @"Launching application: %@", app.name);
-            [self prepareToStreamApp:app];
-        }
+    if (allowLaunchOrResume) {
+        [alertController addAction:[UIAlertAction
+                                    actionWithTitle:currentApp == nil ? @"Launch App" : ([app.id isEqualToString:currentApp.id] ? @"Resume App" : @"Resume Running App") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+            BOOL prepared;
+            if (currentApp != nil) {
+                Log(LOG_I, @"Resuming application: %@", currentApp.name);
+                prepared = [self prepareToStreamApp:currentApp];
+            }
+            else {
+                Log(LOG_I, @"Launching application: %@", app.name);
+                prepared = [self prepareToStreamApp:app];
+            }
 
-        [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
-    }]];
-    
+            if (prepared) {
+                [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
+            }
+        }]];
+    }
+
     if (currentApp != nil) {
         [alertController addAction:[UIAlertAction actionWithTitle:
                                     [app.id isEqualToString:currentApp.id] ? @"Quit App" : @"Quit Running App and Start" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action){
@@ -1071,8 +1139,7 @@ static NSMutableSet* hostList;
                                                     app.host.currentGame = @"0";
                                                     dispatch_async(dispatch_get_main_queue(), ^{
                                                         // If it succeeds and we're to start streaming, segue to the stream
-                                                        if (![app.id isEqualToString:currentApp.id]) {
-                                                            [self prepareToStreamApp:app];
+                                                        if (![app.id isEqualToString:currentApp.id] && [self prepareToStreamApp:app]) {
                                                             [self hideLoadingFrame: ^{
                                                                 [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
                                                             }];
@@ -1089,18 +1156,21 @@ static NSMutableSet* hostList;
                                     }]];
     }
 
+#if !TARGET_OS_IOS
+    // 9D Mobile: no "Hide App" / "Show App" on iOS (the grid only ever shows the 9D game)
     if (currentApp == nil || ![app.id isEqualToString:currentApp.id] || app.hidden) {
         [alertController addAction:[UIAlertAction actionWithTitle:app.hidden ? @"Show App" : @"Hide App"
                                                             style:app.hidden ? UIAlertActionStyleDefault : UIAlertActionStyleDestructive
                                                           handler:^(UIAlertAction* action) {
             app.hidden = !app.hidden;
             [self updateAppEntry:app forHost:app.host];
-            
+
             // Don't call updateAppsForHost because that will nuke this
             // app immediately if we're not showing hidden apps.
         }]];
     }
-    
+#endif
+
     [alertController addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
 
     // these two lines are required for iPad support of UIAlertSheet
@@ -1130,8 +1200,7 @@ static NSMutableSet* hostList;
     if ([self findRunningApp:app.host]) {
         // If there's a running app, display a menu
         [self appLongClicked:app view:view];
-    } else {
-        [self prepareToStreamApp:app];
+    } else if ([self prepareToStreamApp:app]) {
         [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
     }
 }
@@ -1645,7 +1714,14 @@ static NSMutableSet* hostList;
     
     // Update the title in case we now have a PC
     [self updateTitle];
-    
+
+#if TARGET_OS_IOS
+    // 9D Mobile: no "Add PC" tile (PCs are added only with the 9D launcher's QR code).
+    // addComp is only used for the spacing here.
+    CGFloat contentRight = prevEdge > 0 ? prevEdge : 0;
+    [hostScrollView setContentSize:CGSizeMake(contentRight + [self hostPaddingForAddView:addComp], hostScrollView.frame.size.height)];
+    [self updateHostScrollViewInsets];
+#else
     prevEdge = [self getCompViewX:addComp addComp:addComp prevEdge:prevEdge];
     addComp.center = CGPointMake(prevEdge, hostScrollView.frame.size.height / 2);
     
@@ -1653,6 +1729,7 @@ static NSMutableSet* hostList;
     CGFloat trailingPadding = [self hostPaddingForAddView:addComp];
     [hostScrollView setContentSize:CGSizeMake(CGRectGetMaxX(addComp.frame) + trailingPadding, hostScrollView.frame.size.height)];
     [self updateHostScrollViewInsets];
+#endif
 }
 
 - (CGFloat)hostPaddingForAddView:(UIComputerView *)addComp {
@@ -1729,6 +1806,23 @@ static NSMutableSet* hostList;
     _sortedAppList = [host.appList allObjects];
     _sortedAppList = [_sortedAppList sortedArrayUsingSelector:@selector(compareName:)];
     
+#if TARGET_OS_IOS
+    // 9D Mobile: only the 9D game, always (no "View All Apps", no hidden apps, no
+    // fallback to the other apps when the PC has no 9D entry: alreadyPaired then
+    // goes back to the PC list with a message)
+    NSMutableArray* nineDAppList = [NSMutableArray array];
+    for (TemporaryApp* app in _sortedAppList) {
+        if ([NineDMobile isNineDAppName:app.name]) {
+            if (app.hidden) {
+                // Hidden with "Hide App" in an older version (that menu is gone)
+                app.hidden = NO;
+                [self updateAppEntry:app forHost:host];
+            }
+            [nineDAppList addObject:app];
+        }
+    }
+    _sortedAppList = nineDAppList;
+#else
     if (!_showHiddenApps) {
         NSMutableArray* visibleAppList = [NSMutableArray array];
         for (TemporaryApp* app in _sortedAppList) {
@@ -1737,21 +1831,6 @@ static NSMutableSet* hostList;
             }
         }
         _sortedAppList = visibleAppList;
-    }
-
-#if TARGET_OS_IOS
-    // 9D Mobile: only the game, unless the PC has no 9D entry (old setup) or the
-    // user chose "View All Apps" (long press on the PC)
-    if (!_showHiddenApps && [NineDMobile boolSetting:NineDOnlyGameKey]) {
-        NSMutableArray* nineDAppList = [NSMutableArray array];
-        for (TemporaryApp* app in _sortedAppList) {
-            if ([NineDMobile isNineDAppName:app.name]) {
-                [nineDAppList addObject:app];
-            }
-        }
-        if (nineDAppList.count > 0) {
-            _sortedAppList = nineDAppList;
-        }
     }
 #endif
 
@@ -1964,8 +2043,28 @@ static NSMutableSet* hostList;
 
     Log(LOG_I, @"9D auto start: %@ (%@) on %@", game.name, game.id, host.name);
     [_appManager stopRetrieving];
-    [self prepareToStreamApp:game];
-    [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
+    if ([self prepareToStreamApp:game]) {
+        [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
+    }
+}
+
+#pragma mark - 9D Mobile lock (only the 9D game, only QR-paired PCs)
+
+- (BOOL) nineDHostHasGame:(TemporaryHost*)host {
+    for (TemporaryApp* app in host.appList) {
+        if ([NineDMobile isNineDAppName:app.name]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+- (void) nineDShowLockMessage:(NSString*)message {
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:NineDText(@"nd_app_title")
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:NineDText(@"nd_ok") style:UIAlertActionStyleDefault handler:nil]];
+    [[self activeViewController] presentViewController:alert animated:YES completion:nil];
 }
 
 #pragma mark - 9D Mobile QR pairing

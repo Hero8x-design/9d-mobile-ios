@@ -248,8 +248,13 @@
     
     Log(LOG_I, @"Starting discovery");
     shouldDiscover = YES;
+#if TARGET_OS_IOS
+    // 9D Mobile: no LAN (mDNS) auto-discovery, PCs are added only with the 9D launcher's
+    // QR code. The saved PCs below are still polled.
+#else
     [_mdnsMan searchForHosts];
-    
+#endif
+
     @synchronized (_hostQueue) {
         for (TemporaryHost* host in _hostQueue) {
             if (![_pausedHosts containsObject:host]) {
@@ -369,6 +374,10 @@
 
 // Override from MDNSCallback - called in a worker thread
 - (void)updateHost:(TemporaryHost*)host {
+#if TARGET_OS_IOS
+    // 9D Mobile: mDNS is never started on iOS; ignore any late result anyway
+    Log(LOG_D, @"Ignoring host found through MDNS: %@", host.name);
+#else
     // Discover the hosts before adding to eliminate duplicates
     Log(LOG_D, @"Found host through MDNS: %@:", host.name);
     // Since this is on a background thread, we do not need to use the opQueue
@@ -382,6 +391,7 @@
     } else {
         Log(LOG_D, @"Found existing host through MDNS: %@", host.name);
     }
+#endif
 }
 
 - (TemporaryHost*) getHostInDiscovery:(NSString*)uuidString {

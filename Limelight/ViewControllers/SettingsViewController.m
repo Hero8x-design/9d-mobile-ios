@@ -41,7 +41,6 @@ enum {
     UISegmentedControl *_nineDAutoStartSelector;
     UISegmentedControl *_nineDFillSelector;
     UISegmentedControl *_nineDAutoResolutionSelector;
-    UISegmentedControl *_nineDOnlyGameSelector;
 #endif
 }
 
@@ -381,8 +380,7 @@ static const int bitrateTable[] = {
                                                  on:[NineDMobile boolSetting:NineDFillScreenKey]];
     _nineDAutoResolutionSelector = [self addNineDRowWithTitle:NineDText(@"title_checkbox_9d_auto_resolution")
                                                            on:[NineDMobile boolSetting:NineDAutoResolutionKey]];
-    _nineDOnlyGameSelector = [self addNineDRowWithTitle:NineDText(@"title_checkbox_9d_only_game")
-                                                     on:[NineDMobile boolSetting:NineDOnlyGameKey]];
+    // 9D Mobile: no "Show only Cửu Long Tranh Bá" switch: the app only ever shows the 9D game
 }
 
 // One "title + No / Yes" row below the lowest setting
@@ -746,9 +744,8 @@ static const int bitrateTable[] = {
     if (_nineDAutoResolutionSelector != nil) {
         [NineDMobile setBoolSetting:NineDAutoResolutionKey value:[_nineDAutoResolutionSelector selectedSegmentIndex] == 1];
     }
-    if (_nineDOnlyGameSelector != nil) {
-        [NineDMobile setBoolSetting:NineDOnlyGameKey value:[_nineDOnlyGameSelector selectedSegmentIndex] == 1];
-    }
+    // 9D Mobile: the 9D-only lock cannot be turned off (overwrites an old "off" value)
+    [NineDMobile setBoolSetting:NineDOnlyGameKey value:YES];
 #endif
 }
 

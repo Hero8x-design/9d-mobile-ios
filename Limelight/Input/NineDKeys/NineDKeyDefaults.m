@@ -88,7 +88,6 @@ static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
         @"title_checkbox_9d_auto_start": @"Open the game directly",
         @"title_checkbox_9d_fill_screen": @"Fill the phone screen",
         @"title_checkbox_9d_auto_resolution": @"Automatic resolution (1080p/720p, 60 FPS)",
-        @"title_checkbox_9d_only_game": @"Show only Cửu Long Tranh Bá",
         @"nd_auto_start_not_found": @"Cửu Long Tranh Bá was not found on the PC. Press \"Play on phone\" in the 9D launcher on the PC",
         @"nd_auto_start_other_running": @"Another app is running on the PC. Tap Cửu Long Tranh Bá to close it and start the game",
         @"nd_fill_on": @"Fill screen: on",
@@ -109,7 +108,7 @@ static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
         @"qr_expired": @"The QR code has expired, press \"New code\" in the launcher and scan again.",
         @"qr_link_confirm": @"Open the pairing code of PC %@ (%@)?\n\nOnly continue if you have just scanned the QR code in your own 9D launcher.",
         @"qr_link_ok": @"Continue",
-        @"qr_camera_denied": @"9D Mobile needs the camera to scan the QR code. Allow it in Settings.",
+        @"qr_camera_denied": @"9D Remote needs the camera to scan the QR code. Allow it in Settings.",
         @"qr_open_settings": @"Open Settings",
         @"qr_no_camera": @"This device has no camera.",
         @"pair_session_busy": @"The PC still has an earlier pairing attempt from this phone (it ends by itself after about 5 minutes). Wait a moment, press \"New code\" in the launcher and scan again.",
@@ -121,12 +120,20 @@ static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
         @"pair_pairing_msg": @"Type this PIN on the PC: %@\n\n9D launcher → Play on your phone → the \"Pairing without the QR\" row (or the Sunshine web UI). Pairing by the QR code needs no typing.",
         @"pair_failed_title": @"Pairing Failed",
         @"pair_incorrect_pin": @"Incorrect PIN",
-        @"searching_pc_title": @"Searching for PCs… (or tap Scan QR)",
+        @"searching_pc_title": @"No PC yet: tap Scan QR",
         @"select_host_title": @"Select a PC",
         @"hosts_button": @"PCs",
-        @"nd_view_all_apps": @"View All Apps",
         @"stream_starting": @"Starting %@…",
         @"stream_tip": @"Tip: swipe from the left edge to leave or quit the game",
+
+        // Only the 9D game, only PCs paired with the launcher's QR code
+        @"nd_app_title": @"9D Remote",
+        @"nd_only_9d": @"9D Remote can only open Cửu Long Tranh Bá.",
+        @"nd_only_9d_other_running": @"Another app is running on the PC. 9D Remote can only open Cửu Long Tranh Bá: close the other app on the PC, then try again.",
+        @"nd_only_9d_check_failed": @"Could not check the apps on the PC. Try again.",
+        @"nd_pc_no_9d": @"Cửu Long Tranh Bá was not found on this PC. On the PC, open the 9D launcher and press \"Play on phone\", then try again.",
+        @"nd_pair_need_qr": @"This PC is not paired yet. On the PC, open the 9D launcher, press \"Play on phone\" and scan its QR code with Scan QR.",
+        @"nd_add_pc_qr_only": @"To add a PC, open the 9D launcher on it, press \"Play on phone\" and scan its QR code with Scan QR.",
     };
 }
 
@@ -190,7 +197,6 @@ static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
         @"title_checkbox_9d_auto_start": @"Vào thẳng game",
         @"title_checkbox_9d_fill_screen": @"Phủ kín màn điện thoại",
         @"title_checkbox_9d_auto_resolution": @"Tự chọn độ phân giải (1080p/720p, 60 FPS)",
-        @"title_checkbox_9d_only_game": @"Chỉ hiện Cửu Long Tranh Bá",
         @"nd_auto_start_not_found": @"Không thấy Cửu Long Tranh Bá trên PC, hãy bấm \"Chơi trên điện thoại\" trên launcher 9D ở PC",
         @"nd_auto_start_other_running": @"PC đang chạy ứng dụng khác, chạm vào Cửu Long Tranh Bá để đóng nó và vào game",
         @"nd_fill_on": @"Đã bật phủ kín màn",
@@ -211,7 +217,7 @@ static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
         @"qr_expired": @"Mã QR đã hết hạn, bấm \"Tạo mã mới\" trên launcher rồi quét lại.",
         @"qr_link_confirm": @"Mở mã ghép của PC %@ (%@)?\n\nChỉ tiếp tục nếu bạn vừa quét mã QR trên launcher 9D của chính bạn.",
         @"qr_link_ok": @"Tiếp tục",
-        @"qr_camera_denied": @"9D Mobile cần camera để quét mã QR. Hãy cho phép trong Cài đặt.",
+        @"qr_camera_denied": @"9D Remote cần camera để quét mã QR. Hãy cho phép trong Cài đặt.",
         @"qr_open_settings": @"Mở Cài đặt",
         @"qr_no_camera": @"Thiết bị này không có camera.",
         @"pair_session_busy": @"PC vẫn còn lượt ghép trước của điện thoại này (tự hết sau khoảng 5 phút). Đợi một lát, bấm \"Tạo mã mới\" trên launcher rồi quét lại.",
@@ -223,12 +229,20 @@ static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
         @"pair_pairing_msg": @"Nhập mã PIN này trên PC: %@\n\nLauncher 9D → Chơi trên điện thoại → hàng \"Ghép không dùng QR\" (hoặc trang web Sunshine). Ghép bằng mã QR thì không cần nhập.",
         @"pair_failed_title": @"Ghép thất bại",
         @"pair_incorrect_pin": @"Sai mã PIN",
-        @"searching_pc_title": @"Đang tìm PC… (hoặc bấm Quét QR)",
+        @"searching_pc_title": @"Chưa có PC: bấm Quét QR",
         @"select_host_title": @"Chọn PC",
         @"hosts_button": @"PC",
-        @"nd_view_all_apps": @"Xem tất cả ứng dụng",
         @"stream_starting": @"Đang mở %@…",
         @"stream_tip": @"Mẹo: vuốt từ mép trái để rời hoặc thoát game",
+
+        // Chỉ game 9D, chỉ PC đã ghép bằng mã QR của launcher
+        @"nd_app_title": @"9D Remote",
+        @"nd_only_9d": @"9D Remote chỉ mở được Cửu Long Tranh Bá.",
+        @"nd_only_9d_other_running": @"PC đang chạy ứng dụng khác. 9D Remote chỉ mở được Cửu Long Tranh Bá: hãy đóng ứng dụng kia trên PC rồi thử lại.",
+        @"nd_only_9d_check_failed": @"Không kiểm tra được các ứng dụng trên PC. Hãy thử lại.",
+        @"nd_pc_no_9d": @"Không thấy Cửu Long Tranh Bá trên PC này. Trên PC, mở launcher 9D và bấm \"Chơi trên điện thoại\" rồi thử lại.",
+        @"nd_pair_need_qr": @"PC này chưa được ghép. Trên PC, mở launcher 9D, bấm \"Chơi trên điện thoại\" rồi bấm Quét QR để quét mã.",
+        @"nd_add_pc_qr_only": @"Muốn thêm PC, hãy mở launcher 9D trên PC đó, bấm \"Chơi trên điện thoại\" rồi bấm Quét QR để quét mã.",
     };
 }
 

@@ -1,4 +1,4 @@
-# 9D Mobile (iOS): build check on every push, TestFlight upload on demand.
+# 9D Mobile (iOS app "9D Remote"): build check on every push, TestFlight upload on demand.
 #
 # Runner: the code needs the iOS 27.1 SDK (Xcode 27). The jobs run on the label in the
 # repository variable IOS_RUNNER, default "xcode-27" (GitHub-hosted macOS 27 image with Xcode 27.x, same label as upstream ci.yml).
@@ -14,11 +14,9 @@
 # kept, and only when a job fails; the team ID and the certificate owner's name are
 # replaced in the TestFlight logs (console and file).
 #
-# tvOS: the "Moonlight TV" target shares many files with iOS (PairManager, MainFrame...).
-# The build-tvos job compiles it for the simulator (Debug, unsigned) on push only, so an
-# iOS-only change that breaks tvOS shows up. It needs nothing beyond the shared deps zip
-# and "xcodebuild -downloadPlatform tvOS" (a large download, several GB). Set the
-# repository variable NINED_SKIP_TVOS to "true" to skip it. TestFlight never waits for it.
+# tvOS: never shipped, so there is no tvOS build job. Every job here builds or archives
+# only the iOS scheme "Moonlight" (the 9D code and the 9D-only lock are iOS only; the
+# "Moonlight TV" target is not built by CI).
 
 name: 9D iOS
 
@@ -91,61 +89,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: 9d-ios-build-log
-          path: ${{ runner.temp }}/logs/
-          if-no-files-found: ignore
-          retention-days: 7
-
-  build-tvos:
-    name: Build (tvOS Simulator, Debug, unsigned, shared files check)
-    if: github.event_name == 'push' && vars.NINED_SKIP_TVOS != 'true'
-    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      - name: Select Xcode 27
-        run: |
-          XCODE_APP=$(ls -d /Applications/Xcode_27.1.app 2>/dev/null || ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)  # 27.1 = image default; 27.2 fails with "Redefinition of module SwiftBridging"
-          if [ -n "$XCODE_APP" ]; then
-            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
-          else
-            echo "::warning::No /Applications/Xcode_27*.app on this runner, using the default Xcode."
-          fi
-          xcodebuild -version
-
-      - name: Download dependencies
-        run: python3 setup-deps.py
-
-      - name: Download tvOS platform
-        continue-on-error: true
-        run: xcodebuild -downloadPlatform tvOS
-
-      - name: Build Debug for the tvOS simulator
-        run: |
-          set -o pipefail
-          mkdir -p "$RUNNER_TEMP/logs"
-          xcodebuild -project Moonlight.xcodeproj -scheme "Moonlight TV" \
-            -configuration Debug -sdk appletvsimulator \
-            -destination 'generic/platform=tvOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            clean build 2>&1 | tee "$RUNNER_TEMP/logs/build-tvos-simulator.log"
-
-      - name: Show compile errors (failure only)
-        if: failure()
-        run: |
-          echo "::notice::Xcode apps: $(ls -d /Applications/Xcode*.app 2>/dev/null | tr '\n' ' ')"
-          for L in "$RUNNER_TEMP"/logs/*.log; do
-            [ -f "$L" ] || continue
-            ERR=$(grep -E "(error:|\*\* BUILD FAILED|The following build commands failed)" "$L" | sed -E 's#^/Users/runner/work/[^/]+/[^/]+/##' | awk '!seen[$0]++' | head -n 60 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')
-            [ -n "$ERR" ] && echo "::error title=$(basename "$L")::$ERR"
-          done
-      - name: Keep the build log (failure only)
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: 9d-tvos-build-log
           path: ${{ runner.temp }}/logs/
           if-no-files-found: ignore
           retention-days: 7
