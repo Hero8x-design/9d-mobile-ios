@@ -285,6 +285,17 @@ jobs:
           xcrun altool --upload-app --type ios --file "$IPA" \
             --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | "$REDACT" | tee "$LOG_DIR/upload.log"
 
+      - name: Show errors (failure only)
+        if: failure()
+        run: |
+          IDS=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" 2>/dev/null | grep -c 'Apple Distribution' || true)
+          echo "::notice::Signing: Apple Distribution identities in keychain = ${IDS:-0}; profile installed = $([ -n "${PROFILE_UUID:-}" ] && echo yes || echo no)"
+          for L in "$LOG_DIR"/*.log; do
+            [ -f "$L" ] || continue
+            ERR=$(grep -E "(error:|Error:|ERROR|\*\* (ARCHIVE|EXPORT|BUILD) FAILED|The following build commands failed|requires a provisioning profile|No profile|No signing certificate|doesn't (include|support|match))" "$L" | "$REDACT" | sed -E 's#^/Users/runner/work/[^/]+/[^/]+/##' | awk '!seen[$0]++' | head -n 60 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')
+            [ -n "$ERR" ] && echo "::error title=$(basename "$L")::$ERR"
+          done
+
       - name: Keep the logs (failure only, no IPA)
         if: failure()
         uses: actions/upload-artifact@v4
