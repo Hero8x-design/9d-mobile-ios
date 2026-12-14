@@ -342,8 +342,10 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 // iPadOS 26 or later also the window controls (close / minimize / resize) in the top-left
 // corner of a window, which the safe area does not include: the Client key and the "Show
 // keys" pill sit in that corner. The corner-adapted layout region of iPadOS 26 is looked
-// up at run time (it does not exist on older systems), horizontal adaptation: the area
-// starts right of the controls when there are any, and is the safe area when there are none.
+// up at run time (it does not exist on older systems), vertical adaptation: the area starts
+// below the controls when there are any, and is the safe area when there are none. Not
+// horizontal: that would push the whole left edge (Near, Far, Close, Chat, Camera pad) away
+// from the thumb, while vertical only lowers the top line a little.
 - (UIEdgeInsets)nineDKeysInsets {
     UIEdgeInsets insets = self.view.safeAreaInsets;
     if ([UIDevice currentDevice].userInterfaceIdiom != UIUserInterfaceIdiomPad) {
@@ -356,7 +358,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         return insets;
     }
     // +[UIViewLayoutRegion safeAreaLayoutRegionWithCornerAdaptation:
-    //   UIViewLayoutRegionAdaptivityAxisHorizontal (1)]
+    //   UIViewLayoutRegionAdaptivityAxisVertical (2)]
     NSMethodSignature *regionSig = [regionClass methodSignatureForSelector:regionSel];
     if (regionSig == nil || regionSig.numberOfArguments != 3 || strcmp(regionSig.methodReturnType, @encode(id)) != 0) {
         return insets;
@@ -364,7 +366,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     NSInvocation *regionCall = [NSInvocation invocationWithMethodSignature:regionSig];
     regionCall.target = regionClass;
     regionCall.selector = regionSel;
-    NSInteger axis = 1;
+    NSInteger axis = 2;
     [regionCall setArgument:&axis atIndex:2];
     [regionCall invoke];
     __unsafe_unretained id regionResult = nil;
@@ -409,10 +411,11 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         size.width <= 0 || size.height <= 0) {
         return;
     }
-    double shape = 1000.0 * size.width / size.height;
-    BOOL differs = fabs(shape - aspectMilli) > 0.03 * aspectMilli;
+    // Same measure as the one sent to the launcher (long side / short side)
+    int shape = [NineDMobile aspectMilliForSize:size];
+    BOOL differs = abs(shape - aspectMilli) > 0.03 * aspectMilli;
     if (differs && !_nineDFitLetterboxed && [_streamView isFillVideo]) {
-        Log(LOG_I, @"9D fit: window shape %.0f instead of %d, showing the whole video", shape, aspectMilli);
+        Log(LOG_I, @"9D fit: window shape %d instead of %d, showing the whole video", shape, aspectMilli);
         _nineDFitLetterboxed = YES;
         [_streamView setFillVideo:NO];
     }

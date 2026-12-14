@@ -136,7 +136,13 @@
     // the prompt says why (sessionInterrupted:).
     if (@available(iOS 16.0, *)) {
         if (_session.isMultitaskingCameraAccessSupported) {
-            _session.multitaskingCameraAccessEnabled = YES;
+            // Never let a refused setting (older systems wanted an entitlement) stop the scanner
+            @try {
+                _session.multitaskingCameraAccessEnabled = YES;
+            }
+            @catch (NSException *exception) {
+                Log(LOG_W, @"9D QR: multitasking camera access not allowed: %@", exception.reason);
+            }
         }
     }
     [[NSNotificationCenter defaultCenter] addObserver:self
