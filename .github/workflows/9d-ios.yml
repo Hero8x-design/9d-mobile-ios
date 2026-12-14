@@ -1,7 +1,7 @@
 # 9D Mobile (iOS): build check on every push, TestFlight upload on demand.
 #
 # Runner: the code needs the iOS 27.1 SDK (Xcode 27). The jobs run on the label in the
-# repository variable IOS_RUNNER, default "macos-26" (GitHub-hosted macOS 26 image).
+# repository variable IOS_RUNNER, default "xcode-27" (GitHub-hosted macOS 27 image with Xcode 27.x, same label as upstream ci.yml).
 # If that image has no Xcode 27 yet (the "Select Xcode 27" step prints a warning), set
 # IOS_RUNNER to a newer GitHub label (e.g. "macos-27" once it exists) or to the label of a
 # self-hosted Mac with Xcode 27. See README-9D.md.
@@ -43,7 +43,7 @@ permissions:
 jobs:
   build:
     name: Build (iOS Simulator, Debug, unsigned)
-    runs-on: ${{ vars.IOS_RUNNER || 'macos-26' }}
+    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -77,6 +77,15 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             clean build 2>&1 | tee "$RUNNER_TEMP/logs/build-ios-simulator.log"
 
+      - name: Show compile errors (failure only)
+        if: failure()
+        run: |
+          echo "::notice::Xcode apps: $(ls -d /Applications/Xcode*.app 2>/dev/null | tr '\n' ' ')"
+          for L in "$RUNNER_TEMP"/logs/*.log; do
+            [ -f "$L" ] || continue
+            ERR=$(grep -E "(error:|\*\* BUILD FAILED|The following build commands failed)" "$L" | sed -E 's#^/Users/runner/work/[^/]+/[^/]+/##' | awk '!seen[$0]++' | head -n 60 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')
+            [ -n "$ERR" ] && echo "::error title=$(basename "$L")::$ERR"
+          done
       - name: Keep the build log (failure only)
         if: failure()
         uses: actions/upload-artifact@v4
@@ -89,7 +98,7 @@ jobs:
   build-tvos:
     name: Build (tvOS Simulator, Debug, unsigned, shared files check)
     if: github.event_name == 'push' && vars.NINED_SKIP_TVOS != 'true'
-    runs-on: ${{ vars.IOS_RUNNER || 'macos-26' }}
+    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -123,6 +132,15 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             clean build 2>&1 | tee "$RUNNER_TEMP/logs/build-tvos-simulator.log"
 
+      - name: Show compile errors (failure only)
+        if: failure()
+        run: |
+          echo "::notice::Xcode apps: $(ls -d /Applications/Xcode*.app 2>/dev/null | tr '\n' ' ')"
+          for L in "$RUNNER_TEMP"/logs/*.log; do
+            [ -f "$L" ] || continue
+            ERR=$(grep -E "(error:|\*\* BUILD FAILED|The following build commands failed)" "$L" | sed -E 's#^/Users/runner/work/[^/]+/[^/]+/##' | awk '!seen[$0]++' | head -n 60 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')
+            [ -n "$ERR" ] && echo "::error title=$(basename "$L")::$ERR"
+          done
       - name: Keep the build log (failure only)
         if: failure()
         uses: actions/upload-artifact@v4
@@ -167,7 +185,7 @@ jobs:
     name: Archive, sign and upload to TestFlight
     needs: [build, signing-check]
     if: needs.signing-check.outputs.ready == 'true'
-    runs-on: ${{ vars.IOS_RUNNER || 'macos-26' }}
+    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
     env:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
