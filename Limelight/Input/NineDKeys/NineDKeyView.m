@@ -14,8 +14,12 @@
 
 // Width of the gold ring in points
 static const CGFloat RING_WIDTH = 2.0;
-// Camera stick: dead zone as a fraction of the radius
+// Camera stick: dead zone as a fraction of the radius, with hysteresis so a finger
+// resting on its edge does not switch the arrows on and off: a resting stick starts
+// above STICK_DEADZONE, an active one stops only below STICK_DEADZONE_EXIT.
+// The push strength still counts from STICK_DEADZONE (0 between the two).
 static const CGFloat STICK_DEADZONE = 0.18;
+static const CGFloat STICK_DEADZONE_EXIT = 0.15;
 
 // Baseline that centers the font's ascender..descender box on cy
 static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
@@ -341,7 +345,9 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
     // Only a fraction of the stick radius, so it does not depend on points, pixels or
     // the screen scale.
     CGFloat strength = 0;
-    if (r > 0 && dist >= r * STICK_DEADZONE) {
+    BOOL outsideDeadZone = (_stickDirs != 0) ? (dist >= r * STICK_DEADZONE_EXIT)
+                                             : (dist > r * STICK_DEADZONE);
+    if (r > 0 && outsideDeadZone) {
         strength = (dist / r - STICK_DEADZONE) / (1.0 - STICK_DEADZONE);
         strength = MAX(0.0, MIN(1.0, strength));
         // 8 sectors of 45 degrees, 0 = right, counter-clockwise (screen y points down)

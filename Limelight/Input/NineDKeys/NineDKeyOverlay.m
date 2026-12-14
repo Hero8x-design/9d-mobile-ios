@@ -37,10 +37,15 @@ static const CGFloat TOUCH_SLOP = 8.0;
 // Camera stick. The game turns the camera a fixed 2.5 degrees on every frame an arrow
 // key is down (XProc_MainGame.cpp, _XDEF_KEY_CAMERAROTATESPEED), so holding an arrow
 // always turns at full speed. To make the stick slower and analog, the arrows are
-// pulsed: they are down for a share ("duty") of fixed 33 ms steps (about 2 game frames
-// at 60 FPS, long enough for the game to see every press). The speed only depends on
-// the duty, not on the phone's refresh rate, screen scale or touch rate.
-static const NSTimeInterval STICK_PULSE_STEP = 0.033;
+// pulsed: every press has a fixed length (STICK_PRESS_TIME, as long as MIN_HOLD_TIME so
+// no press is merged or lost on the way to the PC), and only the rest gap after it
+// changes so that the share of time the arrows are down ("duty") follows the push.
+// The speed only depends on the duty, not on the phone's refresh rate, screen scale
+// or touch rate.
+static const NSTimeInterval STICK_PRESS_TIME = 0.070;
+// A direction change during a press restarts the press for the new arrows, but one
+// press never grows past this (a finger on a sector edge must not hold the arrows)
+static const NSTimeInterval STICK_PRESS_MAX_TIME = 0.280;
 // Duty with the finger at the rim, by NineDCameraSpeed (Slow / Normal / Fast).
 // Fast at the rim = arrows held (the old behaviour).
 static const double STICK_MAX_DUTY[3] = {0.35, 0.60, 1.0};
@@ -159,14 +164,23 @@ static int NineDVkForModifier(uint8_t modBit) {
     BOOL _ctrlOneShotUsed;
 
     // Camera stick: arrows the finger points at, arrows down on the PC right now
-    // (NINED_DIR_* masks), share of the pulse steps the arrows are down, pulse
-    // accumulator, rim duty from the "Camera speed" setting, and the pulse timer
+    // (NINED_DIR_* masks), share of the time the arrows are down, rim duty from the
+    // "Camera speed" setting, and the timer that ends the current press or gap
+    // (nil while released or while the arrows are simply held)
     int _stickWantedDirs;
     int _stickSentDirs;
     double _stickDuty;
-    double _stickAccum;
     double _stickMaxDuty;
     NSTimer *_stickTimer;
+    // Pulse phase (times are systemUptime): in a press or in the rest gap after it,
+    // start/planned end of the press, arrows of the last press, start of the gap and
+    // length of the press before it (the gap is sized from it)
+    BOOL _stickPressing;
+    NSTimeInterval _stickPressStart;
+    NSTimeInterval _stickPressEnd;
+    int _stickPressDirs;
+    NSTimeInterval _stickGapStart;
+    NSTimeInterval _stickLastPressLen;
 }
 
 #pragma mark - Settings
@@ -966,14 +980,22 @@ static int NineDVkForModifier(uint8_t modBit) {
 
 #pragma mark - Camera stick
 
+// The stick only sends while the keys are on screen and not being edited
+- (BOOL)stickInputAllowed {
+    return !_destroyed && _shown && !_editing;
+}
+
 - (void)stickMovedDirs:(int)dirs strength:(CGFloat)strength {
+    if (![self stickInputAllowed]) {
+        // Destroyed, hidden or in edit mode: same as a released stick, so nothing is
+        // pressed and no pulse timer starts again (a finger may still be on the stick)
+        dirs = 0;
+    }
     if (dirs == 0) {
         // Finger lifted or back in the dead zone
         [self stopStickPulse];
-        _stickWantedDirs = 0;
-        _stickDuty = 0;
-        _stickAccum = 0;
         [self sendStickDirs:0];
+        [self resetStickState];
         return;
     }
 
@@ -987,38 +1009,82 @@ static int NineDVkForModifier(uint8_t modBit) {
     double response = STICK_MIN_RESPONSE + (1.0 - STICK_MIN_RESPONSE) * push * push;
     _stickDuty = MAX(0.0, MIN(1.0, _stickMaxDuty * response));
     _stickWantedDirs = dirs;
+    NSTimeInterval now = [NSProcessInfo processInfo].systemUptime;
 
     if (_stickDuty >= 0.999) {
-        // Full speed: just hold the arrows
+        // Full speed: just hold the arrows (follows a new direction at once)
         [self stopStickPulse];
+        _stickPressing = NO;
         [self sendStickDirs:dirs];
         return;
     }
 
-    if (_stickSentDirs != 0) {
-        // In a "down" step: follow a new direction at once
-        [self sendStickDirs:dirs];
-    }
     if (_stickTimer == nil) {
-        // A fresh push starts with a "down" step so the camera answers at once
-        _stickAccum = starting ? 1.0 : 0.0;
-        [self startStickPulse];
-        if (starting) {
-            [self stickPulseStep];
+        // A fresh push (or the end of a full speed hold) starts with a press, so the
+        // camera answers at once
+        [self startStickPressAt:now];
+        return;
+    }
+
+    if (_stickPressing) {
+        if (dirs != _stickPressDirs) {
+            // New direction during a press: switch the arrows now and give the new
+            // ones a full press, up to STICK_PRESS_MAX_TIME for the whole press (the
+            // gap after it grows with it, so the speed stays)
+            [self sendStickDirs:dirs];
+            _stickPressDirs = dirs;
+            NSTimeInterval end = MIN(now + STICK_PRESS_TIME, _stickPressStart + STICK_PRESS_MAX_TIME);
+            if (end > _stickPressEnd) {
+                _stickPressEnd = end;
+                [self scheduleStickTimerAt:end now:now];
+            }
         }
+        return;
+    }
+
+    // In the rest gap
+    if (dirs != _stickPressDirs) {
+        // New direction: press it at once instead of waiting for the end of the gap
+        [self startStickPressAt:now];
+        return;
+    }
+    // Same direction, maybe another push: the gap follows the new duty
+    NSTimeInterval gapEnd = _stickGapStart + [self stickGapAfterPress:_stickLastPressLen];
+    if (gapEnd <= now) {
+        [self startStickPressAt:now];
+    }
+    else {
+        [self scheduleStickTimerAt:gapEnd now:now];
     }
 }
 
-- (void)startStickPulse {
-    [self stopStickPulse];
+// Rest gap after a press of pressLen seconds, so that press / (press + gap) = duty
+- (NSTimeInterval)stickGapAfterPress:(NSTimeInterval)pressLen {
+    double duty = MAX(0.01, MIN(1.0, _stickDuty));
+    return pressLen * (1.0 - duty) / duty;
+}
+
+// Puts the wanted arrows down for one fixed-length press
+- (void)startStickPressAt:(NSTimeInterval)now {
+    [self sendStickDirs:_stickWantedDirs];
+    _stickPressing = YES;
+    _stickPressDirs = _stickWantedDirs;
+    _stickPressStart = now;
+    _stickPressEnd = now + STICK_PRESS_TIME;
+    [self scheduleStickTimerAt:_stickPressEnd now:now];
+}
+
+// (Re)arms the one-shot timer that ends the current press or gap at the given
+// systemUptime
+- (void)scheduleStickTimerAt:(NSTimeInterval)when now:(NSTimeInterval)now {
+    NSTimeInterval delay = MAX(0.0, when - now);
+    if (_stickTimer != nil && _stickTimer.isValid) {
+        _stickTimer.fireDate = [NSDate dateWithTimeIntervalSinceNow:delay];
+        return;
+    }
     __weak NineDKeyOverlay *weakSelf = self;
-    NSTimer *timer = [NSTimer timerWithTimeInterval:STICK_PULSE_STEP repeats:YES block:^(NSTimer *t) {
-        NineDKeyOverlay *strongSelf = weakSelf;
-        if (strongSelf == nil) {
-            [t invalidate];
-            return;
-        }
-        [strongSelf stickPulseStep];
+    NSTimer *timer = [NSTimer timerWithTimeInterval:delay repeats:NO block:^(NSTimer *t) {
+        [weakSelf stickTimerFired:t];
     }];
     timer.tolerance = 0.003;
     // Common modes: keeps pulsing while UIKit tracks touches
@@ -1031,20 +1097,44 @@ static int NineDVkForModifier(uint8_t modBit) {
     _stickTimer = nil;
 }
 
-// One pulse step: the arrows are down for _stickDuty of the steps, spread evenly
-- (void)stickPulseStep {
-    if (_stickWantedDirs == 0) {
-        [self stopStickPulse];
-        [self sendStickDirs:0];
+// Clears the pulse state (the arrows themselves are released by the caller)
+- (void)resetStickState {
+    _stickWantedDirs = 0;
+    _stickDuty = 0;
+    _stickPressing = NO;
+    _stickPressStart = 0;
+    _stickPressEnd = 0;
+    _stickPressDirs = 0;
+    _stickGapStart = 0;
+    _stickLastPressLen = 0;
+}
+
+// End of a press (start the rest gap) or of a rest gap (start the next press)
+- (void)stickTimerFired:(NSTimer *)timer {
+    if (timer != _stickTimer) {
+        // Stopped or replaced meanwhile
         return;
     }
-    _stickAccum += _stickDuty;
-    if (_stickAccum >= 1.0) {
-        _stickAccum -= 1.0;
-        [self sendStickDirs:_stickWantedDirs];
+    // A one-shot timer is finished once it has fired; a new one is made when needed
+    _stickTimer = nil;
+
+    if (![self stickInputAllowed] || _stickWantedDirs == 0) {
+        [self sendStickDirs:0];
+        [self resetStickState];
+        return;
+    }
+
+    NSTimeInterval now = [NSProcessInfo processInfo].systemUptime;
+    if (_stickPressing) {
+        // Press done: lift the arrows for a gap sized from how long they were down
+        _stickPressing = NO;
+        _stickLastPressLen = MAX(STICK_PRESS_TIME, now - _stickPressStart);
+        _stickGapStart = now;
+        [self sendStickDirs:0];
+        [self scheduleStickTimerAt:now + [self stickGapAfterPress:_stickLastPressLen] now:now];
     }
     else {
-        [self sendStickDirs:0];
+        [self startStickPressAt:now];
     }
 }
 
@@ -1082,10 +1172,8 @@ static int NineDVkForModifier(uint8_t modBit) {
 
     // Stop the camera stick pulses; its arrows are in _heldVks and released below
     [self stopStickPulse];
-    _stickWantedDirs = 0;
     _stickSentDirs = 0;
-    _stickDuty = 0;
-    _stickAccum = 0;
+    [self resetStickState];
 
     // Normal keys first, modifiers last
     NSMutableArray<NSNumber *> *mods = [NSMutableArray array];
