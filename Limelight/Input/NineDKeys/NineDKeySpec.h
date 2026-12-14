@@ -19,7 +19,8 @@ typedef NS_ENUM(NSInteger, NineDKeyKind) {
     NineDKeyKindHold,
     // Ctrl / Alt latch that is combined with the next key or a tap on the stream
     NineDKeyKindLatchMod,
-    // Virtual stick that holds the arrow keys (camera)
+    // Camera pad: dragging on it drags with the right mouse button held (turns the
+    // camera like on the PC). The name is kept from the old arrow-key stick.
     NineDKeyKindCameraStick,
     // Shows / hides the menu group keys
     NineDKeyKindMenuToggle,

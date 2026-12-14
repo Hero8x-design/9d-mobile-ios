@@ -23,6 +23,10 @@ NSString *const NineDCameraSpeedKey = @"list_9d_camera_speed";
 // The toast on screen (main thread only)
 static UILabel *sToastLabel;
 
+// Last absolute cursor position sent by the stream input (main thread only)
+static BOOL sHostCursorKnown;
+static short sHostCursorX, sHostCursorY, sHostCursorRefWidth, sHostCursorRefHeight;
+
 @implementation NineDMobile
 
 + (BOOL)boolSetting:(NSString *)key {
@@ -54,6 +58,32 @@ static UILabel *sToastLabel;
         speed = NineDCameraSpeedNormal;
     }
     [[NSUserDefaults standardUserDefaults] setInteger:speed forKey:NineDCameraSpeedKey];
+}
+
++ (void)noteHostCursorX:(short)x y:(short)y refWidth:(short)refWidth refHeight:(short)refHeight {
+    if (refWidth <= 0 || refHeight <= 0) {
+        return;
+    }
+    sHostCursorX = x;
+    sHostCursorY = y;
+    sHostCursorRefWidth = refWidth;
+    sHostCursorRefHeight = refHeight;
+    sHostCursorKnown = YES;
+}
+
++ (void)forgetHostCursor {
+    sHostCursorKnown = NO;
+}
+
++ (BOOL)getHostCursorX:(short *)x y:(short *)y refWidth:(short *)refWidth refHeight:(short *)refHeight {
+    if (!sHostCursorKnown || x == NULL || y == NULL || refWidth == NULL || refHeight == NULL) {
+        return NO;
+    }
+    *x = sHostCursorX;
+    *y = sHostCursorY;
+    *refWidth = sHostCursorRefWidth;
+    *refHeight = sHostCursorRefHeight;
+    return YES;
 }
 
 + (NSString *)lastPcUuid {

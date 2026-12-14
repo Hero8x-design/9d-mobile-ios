@@ -53,8 +53,9 @@ FOUNDATION_EXPORT NSString *const NineDKeyLayoutSuiteName;
 - (void)show;
 // Hides the keys and releases everything that is held
 - (void)hide;
-// Sends KEY_UP for every held key and latched modifier. Call on stop,
-// focus loss and connection end so no key stays stuck on the PC.
+// Sends KEY_UP for every held key and latched modifier and lets go of the camera
+// pad's right mouse button. Call on stop, focus loss and connection end so nothing
+// stays stuck on the PC.
 - (void)releaseAll;
 // Releases everything and stops all work (call before dropping the overlay)
 - (void)destroy;
@@ -62,9 +63,11 @@ FOUNDATION_EXPORT NSString *const NineDKeyLayoutSuiteName;
 // ---- Used by NineDKeyView only ----
 - (void)keyViewDown:(NineDKeyView *)view;
 - (void)keyViewUp:(NineDKeyView *)view wasPressed:(BOOL)wasPressed cancelled:(BOOL)cancelled;
-// Camera stick: wanted arrows (NINED_DIR_* mask, 0 = released) and how far the finger
-// is pushed past the dead zone (0..1). Called on every finger move.
-- (void)stickMovedDirs:(int)dirs strength:(CGFloat)strength;
+// Camera pad (right mouse button drag), points in the pad view's coordinates.
+// Began / moved / ended of the one finger that owns the pad; ended also on cancel.
+- (void)cameraPadBegan:(NineDKeyView *)view point:(CGPoint)point;
+- (void)cameraPadMoved:(NineDKeyView *)view point:(CGPoint)point;
+- (void)cameraPadEnded:(NineDKeyView *)view;
 - (void)editTouchBegan:(NineDKeyView *)view touch:(UITouch *)touch;
 - (void)editTouchMoved:(NineDKeyView *)view touch:(UITouch *)touch;
 - (void)editTouchEnded:(NineDKeyView *)view cancelled:(BOOL)cancelled;

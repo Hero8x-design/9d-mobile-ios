@@ -382,7 +382,7 @@ static const int bitrateTable[] = {
                                                  on:[NineDMobile boolSetting:NineDFillScreenKey]];
     _nineDAutoResolutionSelector = [self addNineDRowWithTitle:NineDText(@"title_checkbox_9d_auto_resolution")
                                                            on:[NineDMobile boolSetting:NineDAutoResolutionKey]];
-    // Camera stick speed: Slow / Normal / Fast (segment index = NineDCameraSpeed value)
+    // Camera pad drag speed: Slow / Normal / Fast (segment index = NineDCameraSpeed value)
     _nineDCameraSpeedSelector = [self addNineDRowWithTitle:NineDText(@"title_9d_camera_speed")
                                                      items:@[NineDText(@"nd_camera_speed_slow"),
                                                              NineDText(@"nd_camera_speed_normal"),

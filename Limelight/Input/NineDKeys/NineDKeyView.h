@@ -14,12 +14,6 @@
 
 @class NineDKeyOverlay;
 
-// Camera stick directions (bit mask)
-#define NINED_DIR_LEFT 1
-#define NINED_DIR_UP 2
-#define NINED_DIR_RIGHT 4
-#define NINED_DIR_DOWN 8
-
 @interface NineDKeyView : UIView
 
 @property (nonatomic, readonly) NineDKeySpec *spec;

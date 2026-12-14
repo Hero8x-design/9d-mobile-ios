@@ -21,10 +21,10 @@ FOUNDATION_EXPORT NSString *const NineDAutoResolutionKey;
 // Settings can overwrite an old "off" value with YES)
 FOUNDATION_EXPORT NSString *const NineDOnlyGameKey;
 FOUNDATION_EXPORT NSString *const NineDLastPcKey;
-// "Camera speed" of the on-screen camera stick (NineDCameraSpeed value)
+// "Camera speed" of the on-screen camera pad (NineDCameraSpeed value)
 FOUNDATION_EXPORT NSString *const NineDCameraSpeedKey;
 
-// Camera stick speeds, in the order of the settings row
+// Camera pad drag speeds, in the order of the settings row
 typedef NS_ENUM(NSInteger, NineDCameraSpeed) {
     NineDCameraSpeedSlow = 0,
     NineDCameraSpeedNormal = 1,
@@ -37,9 +37,18 @@ typedef NS_ENUM(NSInteger, NineDCameraSpeed) {
 + (BOOL)boolSetting:(NSString *)key;
 + (void)setBoolSetting:(NSString *)key value:(BOOL)value;
 
-// Camera stick speed (default Normal when it was never saved or is invalid)
+// Camera pad drag speed (default Normal when it was never saved or is invalid)
 + (NineDCameraSpeed)cameraSpeed;
 + (void)setCameraSpeed:(NineDCameraSpeed)speed;
+
+// Last absolute cursor position the stream input sent to the PC (the arguments of
+// LiSendMousePositionEvent), so the camera pad can put the cursor back after a drag.
+// Main thread only.
++ (void)noteHostCursorX:(short)x y:(short)y refWidth:(short)refWidth refHeight:(short)refHeight;
+// The stream moved the cursor by relative motion: the last position is no longer known
++ (void)forgetHostCursor;
+// NO (and the outputs untouched) when no position is known
++ (BOOL)getHostCursorX:(short *)x y:(short *)y refWidth:(short *)refWidth refHeight:(short *)refHeight;
 
 // uuid of the PC the 9D game was last started on, or nil
 + (NSString *)lastPcUuid;

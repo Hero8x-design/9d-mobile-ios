@@ -34,24 +34,56 @@ static const CGFloat MAX_EDIT_SIZE = 0.30;
 // Finger movement (points) before an edit drag starts
 static const CGFloat TOUCH_SLOP = 8.0;
 
-// Camera stick. The game turns the camera a fixed 2.5 degrees on every frame an arrow
-// key is down (XProc_MainGame.cpp, _XDEF_KEY_CAMERAROTATESPEED), so holding an arrow
-// always turns at full speed. To make the stick slower and analog, the arrows are
-// pulsed: every press has a fixed length (STICK_PRESS_TIME, as long as MIN_HOLD_TIME so
-// no press is merged or lost on the way to the PC), and only the rest gap after it
-// changes so that the share of time the arrows are down ("duty") follows the push.
-// The speed only depends on the duty, not on the phone's refresh rate, screen scale
-// or touch rate.
-static const NSTimeInterval STICK_PRESS_TIME = 0.070;
-// A direction change during a press restarts the press for the new arrows, but one
-// press never grows past this (a finger on a sector edge must not hold the arrows)
-static const NSTimeInterval STICK_PRESS_MAX_TIME = 0.280;
-// Duty with the finger at the rim, by NineDCameraSpeed (Slow / Normal / Fast).
-// Fast at the rim = arrows held (the old behaviour).
-static const double STICK_MAX_DUTY[3] = {0.35, 0.60, 1.0};
-// Duty at the dead zone edge, as a fraction of the rim duty; between the two the duty
-// grows with the square of the push, so small pushes turn gently
-static const double STICK_MIN_RESPONSE = 0.25;
+// Camera pad = drag with the right mouse button held, like on the PC. In the main game
+// the camera turns only while the right button is down: 0.25 degree per mouse count
+// (DirectInput relative motion, XProc_MainGame.cpp OnMousePoll), and a right click
+// without movement does nothing in the 3D world. But the game does not hide or lock
+// the cursor: it drifts with the motion, and game windows act on the right button
+// under the cursor (bag: sell / use the item when the button is released, quick slots:
+// use, buffs: cancel). So the cursor is parked on a safe point before the button goes
+// down, and parked again before it drifts far.
+
+// Finger movement (points) before a touch on the pad becomes a drag. A tap sends nothing.
+static const CGFloat CAMERA_DRAG_SLOP = 8.0;
+// Mouse counts per point of finger movement at "Normal": 0.5 degree per point
+// (300 points across turn the camera about 150 degrees)
+static const double CAMERA_COUNTS_PER_POINT = 2.0;
+// Drag speed multiplier by NineDCameraSpeed (Slow / Normal / Fast)
+static const double CAMERA_SPEED_FACTOR[3] = {0.6, 1.0, 1.6};
+// Safe points where the cursor is parked before the right button goes down, as
+// fractions of the video: above the character, below the target / zone windows at the
+// top center, away from the bars, chat, minimap, party and buff windows. Two points
+// (about 19 px apart at 1920 wide) are used in turn, so two presses in a row are never
+// a double click (a right double click on another player opens the party menu).
+static const double CAMERA_PARK_X[2] = {0.50, 0.51};
+static const double CAMERA_PARK_Y = 0.33;
+// Reference size of the parked position (position = fraction * reference)
+static const short CAMERA_PARK_REF = 10000;
+// Wait after parking the cursor before pressing the right button: the game reads the
+// cursor position from window messages and remembers "cursor on the game" for 50 ms
+static const NSTimeInterval CAMERA_PRESS_DELAY = 0.050;
+// Wait after releasing the right button before the cursor is moved, so the game
+// handles the release where the button was held
+static const NSTimeInterval CAMERA_RELEASE_DELAY = 0.040;
+// Counts sent since the right button went down after which the cursor is parked again
+// (release, park, press) before it can drift onto a game window. The camera keeps the
+// rest of the movement and goes on after the new press.
+static const int CAMERA_DRIFT_X = 200;
+static const int CAMERA_DRIFT_Y = 120;
+
+// Camera pad steps
+typedef NS_ENUM(NSInteger, NineDCameraState) {
+    // No finger, or everything released
+    NineDCameraStateIdle = 0,
+    // Finger down but not moved past CAMERA_DRAG_SLOP yet: nothing sent
+    NineDCameraStateArmed,
+    // Cursor parked, waiting CAMERA_PRESS_DELAY to press the right button
+    NineDCameraStateParking,
+    // Right button down: finger movement is sent as mouse motion
+    NineDCameraStateDragging,
+    // Right button released to park again, waiting CAMERA_RELEASE_DELAY to move the cursor
+    NineDCameraStateReparking,
+};
 
 static CGFloat NineDClamp(CGFloat value, CGFloat lo, CGFloat hi) {
     if (hi < lo) {
@@ -88,14 +120,16 @@ static BOOL NineDIsModifierVk(int vk) {
     return vk == NINED_VK_LCONTROL || vk == NINED_VK_LMENU || vk == NINED_VK_LSHIFT;
 }
 
-static BOOL NineDIsArrowVk(int vk) {
-    return vk >= NINED_VK_LEFT && vk <= NINED_VK_DOWN;
+static int NineDClampInt(int value, int lo, int hi) {
+    if (hi < lo) {
+        return lo;
+    }
+    return MAX(lo, MIN(hi, value));
 }
 
 // Latched modifiers the PC must not see together with this overlay key
 static uint8_t NineDModsToSuspend(int vk) {
-    if (NineDIsModifierVk(vk) || NineDIsArrowVk(vk)) {
-        // The camera arrows may be used together with Alt + stream click
+    if (NineDIsModifierVk(vk)) {
         return 0;
     }
     // Alt is only for Alt + stream click (khinh cong)
@@ -163,24 +197,24 @@ static int NineDVkForModifier(uint8_t modBit) {
     // A key was pressed while a one-shot Ctrl was latched; release Ctrl after that key
     BOOL _ctrlOneShotUsed;
 
-    // Camera stick: arrows the finger points at, arrows down on the PC right now
-    // (NINED_DIR_* masks), share of the time the arrows are down, rim duty from the
-    // "Camera speed" setting, and the timer that ends the current press or gap
-    // (nil while released or while the arrows are simply held)
-    int _stickWantedDirs;
-    int _stickSentDirs;
-    double _stickDuty;
-    double _stickMaxDuty;
-    NSTimer *_stickTimer;
-    // Pulse phase (times are systemUptime): in a press or in the rest gap after it,
-    // start/planned end of the press, arrows of the last press, start of the gap and
-    // length of the press before it (the gap is sized from it)
-    BOOL _stickPressing;
-    NSTimeInterval _stickPressStart;
-    NSTimeInterval _stickPressEnd;
-    int _stickPressDirs;
-    NSTimeInterval _stickGapStart;
-    NSTimeInterval _stickLastPressLen;
+    // Camera pad (right mouse button drag)
+    NineDCameraState _camState;
+    // Finger position at touch down and at the last move (pad view points)
+    CGPoint _camDownPoint;
+    CGPoint _camLastPoint;
+    // Mouse counts per point for this drag (from the "Camera speed" setting)
+    double _camScale;
+    // Motion not sent yet, in counts (keeps the fraction, so slow drags still move)
+    double _camPendingX;
+    double _camPendingY;
+    // Counts sent since the right button went down (how far the cursor drifted)
+    int _camSentX;
+    int _camSentY;
+    // Which of the two park points the next press uses
+    NSUInteger _camParkIndex;
+    // Bumped to cancel the pending park / press step and the pending cursor restore
+    NSUInteger _camPhaseToken;
+    NSUInteger _camRestoreToken;
 }
 
 #pragma mark - Settings
@@ -658,7 +692,7 @@ static int NineDVkForModifier(uint8_t modBit) {
             [self modifierDown:view];
             break;
         default:
-            // Toggles act on release; the stick sends its arrows itself
+            // Toggles act on release; the camera pad sends through cameraPad*
             break;
     }
 }
@@ -678,7 +712,7 @@ static int NineDVkForModifier(uint8_t modBit) {
             }
             break;
         case NineDKeyKindCameraStick:
-            // The view already released its arrows
+            // The view already ended the drag (cameraPadEnded:)
             break;
         case NineDKeyKindMenuToggle:
             if (wasPressed && !cancelled) {
@@ -895,8 +929,8 @@ static int NineDVkForModifier(uint8_t modBit) {
 - (BOOL)anyNonModifierHeld {
     for (NSNumber *key in _heldVks) {
         int vk = key.intValue;
-        // Modifiers and the camera arrows do not keep a one-shot Ctrl alive
-        if (!NineDIsModifierVk(vk) && !NineDIsArrowVk(vk)) {
+        // Modifiers do not keep a one-shot Ctrl alive
+        if (!NineDIsModifierVk(vk)) {
             return YES;
         }
     }
@@ -978,193 +1012,228 @@ static int NineDVkForModifier(uint8_t modBit) {
     }
 }
 
-#pragma mark - Camera stick
+#pragma mark - Camera pad
 
-// The stick only sends while the keys are on screen and not being edited
-- (BOOL)stickInputAllowed {
+// The pad only sends while the keys are on screen and not being edited
+- (BOOL)cameraInputAllowed {
     return !_destroyed && _shown && !_editing;
 }
 
-- (void)stickMovedDirs:(int)dirs strength:(CGFloat)strength {
-    if (![self stickInputAllowed]) {
-        // Destroyed, hidden or in edit mode: same as a released stick, so nothing is
-        // pressed and no pulse timer starts again (a finger may still be on the stick)
-        dirs = 0;
+- (void)cameraPadBegan:(NineDKeyView *)view point:(CGPoint)point {
+    if (_camState != NineDCameraStateIdle) {
+        // (Only one finger owns the pad, so this should not happen) end the old drag
+        [self cameraEndDrag];
     }
-    if (dirs == 0) {
-        // Finger lifted or back in the dead zone
-        [self stopStickPulse];
-        [self sendStickDirs:0];
-        [self resetStickState];
+    if (![self cameraInputAllowed]) {
+        return;
+    }
+    _camState = NineDCameraStateArmed;
+    _camDownPoint = point;
+    _camLastPoint = point;
+    _camPendingX = 0;
+    _camPendingY = 0;
+    // Read the setting once per drag (it is changed outside the stream)
+    NSInteger speed = (NSInteger)[NineDMobile cameraSpeed];
+    if (speed < 0 || speed > 2) {
+        speed = (NSInteger)NineDCameraSpeedNormal;
+    }
+    _camScale = CAMERA_COUNTS_PER_POINT * CAMERA_SPEED_FACTOR[speed];
+}
+
+- (void)cameraPadMoved:(NineDKeyView *)view point:(CGPoint)point {
+    if (_camState == NineDCameraStateIdle) {
+        // Released meanwhile (hide, edit mode, app in background...): the finger has
+        // to be lifted and put down again
+        return;
+    }
+    if (![self cameraInputAllowed]) {
+        [self cameraReleaseNow];
         return;
     }
 
-    BOOL starting = (_stickWantedDirs == 0);
-    if (starting) {
-        // Read the setting once per push (it is changed outside the stream)
-        NineDCameraSpeed speed = [NineDMobile cameraSpeed];
-        _stickMaxDuty = STICK_MAX_DUTY[(NSInteger)speed];
-    }
-    double push = MAX(0.0, MIN(1.0, (double)strength));
-    double response = STICK_MIN_RESPONSE + (1.0 - STICK_MIN_RESPONSE) * push * push;
-    _stickDuty = MAX(0.0, MIN(1.0, _stickMaxDuty * response));
-    _stickWantedDirs = dirs;
-    NSTimeInterval now = [NSProcessInfo processInfo].systemUptime;
-
-    if (_stickDuty >= 0.999) {
-        // Full speed: just hold the arrows (follows a new direction at once)
-        [self stopStickPulse];
-        _stickPressing = NO;
-        [self sendStickDirs:dirs];
-        return;
-    }
-
-    if (_stickTimer == nil) {
-        // A fresh push (or the end of a full speed hold) starts with a press, so the
-        // camera answers at once
-        [self startStickPressAt:now];
-        return;
-    }
-
-    if (_stickPressing) {
-        if (dirs != _stickPressDirs) {
-            // New direction during a press: switch the arrows now and give the new
-            // ones a full press, up to STICK_PRESS_MAX_TIME for the whole press (the
-            // gap after it grows with it, so the speed stays)
-            [self sendStickDirs:dirs];
-            _stickPressDirs = dirs;
-            NSTimeInterval end = MIN(now + STICK_PRESS_TIME, _stickPressStart + STICK_PRESS_MAX_TIME);
-            if (end > _stickPressEnd) {
-                _stickPressEnd = end;
-                [self scheduleStickTimerAt:end now:now];
-            }
+    if (_camState == NineDCameraStateArmed) {
+        CGFloat dx = point.x - _camDownPoint.x;
+        CGFloat dy = point.y - _camDownPoint.y;
+        if (sqrt(dx * dx + dy * dy) < CAMERA_DRAG_SLOP) {
+            return;
         }
+        // A real drag: the movement so far counts too, so the camera follows the finger
+        _camPendingX += dx * _camScale;
+        _camPendingY += dy * _camScale;
+        _camLastPoint = point;
+        [self cameraStartDrag];
         return;
     }
 
-    // In the rest gap
-    if ((dirs & _stickPressDirs) == 0) {
-        // A clearly new direction (no arrow in common with the last press): press it
-        // at once instead of waiting for the end of the gap
-        [self startStickPressAt:now];
+    // Finger right = camera turns right, finger down = camera tilts down (same as the
+    // mouse on the PC). While parking, the motion waits in _camPending*.
+    _camPendingX += (point.x - _camLastPoint.x) * _camScale;
+    _camPendingY += (point.y - _camLastPoint.y) * _camScale;
+    _camLastPoint = point;
+    if (_camState == NineDCameraStateDragging) {
+        [self cameraFlush];
+    }
+}
+
+- (void)cameraPadEnded:(NineDKeyView *)view {
+    [self cameraEndDrag];
+}
+
+- (void)cameraStartDrag {
+    // A cursor restore of the previous drag that is still waiting is not needed any more
+    _camRestoreToken++;
+    [self cameraParkAndPress];
+}
+
+// Moves the cursor to the next safe point and presses the right button a little later
+- (void)cameraParkAndPress {
+    NSUInteger index = _camParkIndex % 2;
+    _camParkIndex = (index + 1) % 2;
+    LiSendMousePositionEvent((short)lround(CAMERA_PARK_X[index] * CAMERA_PARK_REF),
+                             (short)lround(CAMERA_PARK_Y * CAMERA_PARK_REF),
+                             CAMERA_PARK_REF, CAMERA_PARK_REF);
+    _camState = NineDCameraStateParking;
+
+    NSUInteger token = ++_camPhaseToken;
+    __weak NineDKeyOverlay *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(CAMERA_PRESS_DELAY * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        [weakSelf cameraPressStep:token];
+    });
+}
+
+- (void)cameraPressStep:(NSUInteger)token {
+    if (token != _camPhaseToken || _camState != NineDCameraStateParking) {
+        // Finger lifted or everything released meanwhile
         return;
     }
-    // Same or next-door direction (shares an arrow), maybe another push: keep the
-    // gap so the speed stays on the curve; the next press uses the new arrows
-    // (_stickWantedDirs). The gap follows the new duty
-    NSTimeInterval gapEnd = _stickGapStart + [self stickGapAfterPress:_stickLastPressLen];
-    if (gapEnd <= now) {
-        [self startStickPressAt:now];
+    if (![self cameraInputAllowed]) {
+        [self cameraReleaseNow];
+        return;
     }
-    else {
-        [self scheduleStickTimerAt:gapEnd now:now];
+    LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_RIGHT);
+    _camState = NineDCameraStateDragging;
+    _camSentX = 0;
+    _camSentY = 0;
+    // Motion made while parking
+    [self cameraFlush];
+}
+
+// Sends the whole counts of the pending motion (one packet per touch event), but never
+// more than the cursor may drift; parks again when that limit stops the motion
+- (void)cameraFlush {
+    if (_camState != NineDCameraStateDragging) {
+        return;
+    }
+    // Whole counts only; the fraction stays for the next move
+    int wantX = (int)_camPendingX;
+    int wantY = (int)_camPendingY;
+    int sendX = NineDClampInt(wantX, -CAMERA_DRIFT_X - _camSentX, CAMERA_DRIFT_X - _camSentX);
+    int sendY = NineDClampInt(wantY, -CAMERA_DRIFT_Y - _camSentY, CAMERA_DRIFT_Y - _camSentY);
+    if (sendX != 0 || sendY != 0) {
+        LiSendMouseMoveEvent((short)sendX, (short)sendY);
+        _camPendingX -= sendX;
+        _camPendingY -= sendY;
+        _camSentX += sendX;
+        _camSentY += sendY;
+    }
+    if (sendX != wantX || sendY != wantY) {
+        // The cursor went as far as allowed: park it again, the rest follows after
+        [self cameraRepark];
     }
 }
 
-// Rest gap after a press of pressLen seconds, so that press / (press + gap) = duty
-- (NSTimeInterval)stickGapAfterPress:(NSTimeInterval)pressLen {
-    double duty = MAX(0.01, MIN(1.0, _stickDuty));
-    return pressLen * (1.0 - duty) / duty;
+// Releases the right button, then (after CAMERA_RELEASE_DELAY) parks and presses again
+- (void)cameraRepark {
+    LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_RIGHT);
+    _camState = NineDCameraStateReparking;
+
+    NSUInteger token = ++_camPhaseToken;
+    __weak NineDKeyOverlay *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(CAMERA_RELEASE_DELAY * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        [weakSelf cameraReparkStep:token];
+    });
 }
 
-// Puts the wanted arrows down for one fixed-length press
-- (void)startStickPressAt:(NSTimeInterval)now {
-    [self sendStickDirs:_stickWantedDirs];
-    _stickPressing = YES;
-    _stickPressDirs = _stickWantedDirs;
-    _stickPressStart = now;
-    _stickPressEnd = now + STICK_PRESS_TIME;
-    [self scheduleStickTimerAt:_stickPressEnd now:now];
+- (void)cameraReparkStep:(NSUInteger)token {
+    if (token != _camPhaseToken || _camState != NineDCameraStateReparking) {
+        return;
+    }
+    if (![self cameraInputAllowed]) {
+        [self cameraReleaseNow];
+        return;
+    }
+    [self cameraParkAndPress];
 }
 
-// (Re)arms the one-shot timer that ends the current press or gap at the given
-// systemUptime
-- (void)scheduleStickTimerAt:(NSTimeInterval)when now:(NSTimeInterval)now {
-    NSTimeInterval delay = MAX(0.0, when - now);
-    if (_stickTimer != nil && _stickTimer.isValid) {
-        _stickTimer.fireDate = [NSDate dateWithTimeIntervalSinceNow:delay];
+// Finger lifted or cancelled: lets go of the right button, then puts the cursor back
+// where the stream input last put it (a tap without movement sends nothing at all)
+- (void)cameraEndDrag {
+    NineDCameraState state = _camState;
+    _camState = NineDCameraStateIdle;
+    _camPhaseToken++;
+    _camPendingX = 0;
+    _camPendingY = 0;
+
+    switch (state) {
+        case NineDCameraStateIdle:
+        case NineDCameraStateArmed:
+            break;
+        case NineDCameraStateParking:
+            // Parked but the button never went down
+            [self cameraRestoreCursorAfter:0];
+            break;
+        case NineDCameraStateDragging:
+            LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_RIGHT);
+            [self cameraRestoreCursorAfter:CAMERA_RELEASE_DELAY];
+            break;
+        case NineDCameraStateReparking:
+            // The button is already up (released less than CAMERA_RELEASE_DELAY ago)
+            [self cameraRestoreCursorAfter:CAMERA_RELEASE_DELAY];
+            break;
+    }
+}
+
+- (void)cameraRestoreCursorAfter:(NSTimeInterval)delay {
+    NSUInteger token = ++_camRestoreToken;
+    if (delay <= 0) {
+        [self cameraRestoreStep:token];
         return;
     }
     __weak NineDKeyOverlay *weakSelf = self;
-    NSTimer *timer = [NSTimer timerWithTimeInterval:delay repeats:NO block:^(NSTimer *t) {
-        [weakSelf stickTimerFired:t];
-    }];
-    timer.tolerance = 0.003;
-    // Common modes: keeps pulsing while UIKit tracks touches
-    [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
-    _stickTimer = timer;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        [weakSelf cameraRestoreStep:token];
+    });
 }
 
-- (void)stopStickPulse {
-    [_stickTimer invalidate];
-    _stickTimer = nil;
-}
-
-// Clears the pulse state (the arrows themselves are released by the caller)
-- (void)resetStickState {
-    _stickWantedDirs = 0;
-    _stickDuty = 0;
-    _stickPressing = NO;
-    _stickPressStart = 0;
-    _stickPressEnd = 0;
-    _stickPressDirs = 0;
-    _stickGapStart = 0;
-    _stickLastPressLen = 0;
-}
-
-// End of a press (start the rest gap) or of a rest gap (start the next press)
-- (void)stickTimerFired:(NSTimer *)timer {
-    if (timer != _stickTimer) {
-        // Stopped or replaced meanwhile
+- (void)cameraRestoreStep:(NSUInteger)token {
+    if (token != _camRestoreToken || _destroyed) {
+        // A new drag started (it parks the cursor itself), or everything was released
         return;
     }
-    // A one-shot timer is finished once it has fired; a new one is made when needed
-    _stickTimer = nil;
-
-    if (![self stickInputAllowed] || _stickWantedDirs == 0) {
-        [self sendStickDirs:0];
-        [self resetStickState];
-        return;
+    short x = 0, y = 0, refWidth = 0, refHeight = 0;
+    if ([NineDMobile getHostCursorX:&x y:&y refWidth:&refWidth refHeight:&refHeight]) {
+        // Not through StreamView, so the remembered position stays the stream's own
+        LiSendMousePositionEvent(x, y, refWidth, refHeight);
     }
-
-    NSTimeInterval now = [NSProcessInfo processInfo].systemUptime;
-    if (_stickPressing) {
-        // Press done: lift the arrows for a gap sized from how long they were down
-        _stickPressing = NO;
-        _stickLastPressLen = MAX(STICK_PRESS_TIME, now - _stickPressStart);
-        _stickGapStart = now;
-        [self sendStickDirs:0];
-        [self scheduleStickTimerAt:now + [self stickGapAfterPress:_stickLastPressLen] now:now];
-    }
-    else {
-        [self startStickPressAt:now];
-    }
+    // Else (relative touch mode) the cursor just stays on the safe point
 }
 
-// Puts the arrows of newDirs down on the PC and lifts the others
-- (void)sendStickDirs:(int)newDirs {
-    int oldDirs = _stickSentDirs;
-    if (newDirs == oldDirs) {
-        return;
+// Stops the pad at once: right button up if it is down, no restore, nothing pending.
+// Used by releaseAll (hide, destroy, edit mode, quit dialog, focus loss, rebuild).
+- (void)cameraReleaseNow {
+    if (_camState == NineDCameraStateDragging) {
+        LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_RIGHT);
     }
-    _stickSentDirs = newDirs;
-
-    const int dirs[4] = {NINED_DIR_LEFT, NINED_DIR_UP, NINED_DIR_RIGHT, NINED_DIR_DOWN};
-    const int vks[4] = {NINED_VK_LEFT, NINED_VK_UP, NINED_VK_RIGHT, NINED_VK_DOWN};
-
-    // Releases first, then presses, so diagonals change cleanly
-    for (int i = 0; i < 4; i++) {
-        if ((oldDirs & dirs[i]) != 0 && (newDirs & dirs[i]) == 0) {
-            [self sendKeyUpNow:vks[i]];
-        }
-    }
-    for (int i = 0; i < 4; i++) {
-        NSNumber *key = @(vks[i]);
-        if ((oldDirs & dirs[i]) == 0 && (newDirs & dirs[i]) != 0 && ![_heldVks containsObject:key]) {
-            [_heldVks addObject:key];
-            [self sendKey:vks[i] down:YES modifiers:[self hostMods]];
-        }
-    }
+    _camState = NineDCameraStateIdle;
+    _camPhaseToken++;
+    _camRestoreToken++;
+    _camPendingX = 0;
+    _camPendingY = 0;
+    _camSentX = 0;
+    _camSentY = 0;
 }
 
 #pragma mark - Release
@@ -1173,10 +1242,8 @@ static int NineDVkForModifier(uint8_t modBit) {
     // Pending stretched KEY_UPs become no-ops; the keys are released below
     [_pendingKeyUps removeAllObjects];
 
-    // Stop the camera stick pulses; its arrows are in _heldVks and released below
-    [self stopStickPulse];
-    _stickSentDirs = 0;
-    [self resetStickState];
+    // Camera pad: right mouse button up, no pending park / press / restore
+    [self cameraReleaseNow];
 
     // Normal keys first, modifiers last
     NSMutableArray<NSNumber *> *mods = [NSMutableArray array];

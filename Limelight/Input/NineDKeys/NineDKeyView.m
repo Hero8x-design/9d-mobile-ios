@@ -14,17 +14,6 @@
 
 // Width of the gold ring in points
 static const CGFloat RING_WIDTH = 2.0;
-// Camera stick: dead zone as a fraction of the radius, with hysteresis so a finger
-// resting on its edge does not switch the arrows on and off: a resting stick starts
-// above STICK_DEADZONE, an active one stops only below STICK_DEADZONE_EXIT.
-// The push strength still counts from STICK_DEADZONE (0 between the two).
-static const CGFloat STICK_DEADZONE = 0.18;
-static const CGFloat STICK_DEADZONE_EXIT = 0.15;
-// Angle hysteresis between the 8 directions: once a direction is held, the finger
-// has to go this many degrees past the 22.5 degree sector edge before it changes,
-// so a finger resting on an edge does not flip the arrows at every touch event
-static const double STICK_SECTOR_HALF = 22.5;
-static const double STICK_SECTOR_HYSTERESIS = 8.0;
 
 // Baseline that centers the font's ascender..descender box on cy
 static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
@@ -38,10 +27,7 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
     BOOL _latched;
     BOOL _locked;
 
-    // Camera stick state
-    int _stickDirs;
-    // Sector (0..7) of the held direction, -1 when none is held
-    int _stickSector;
+    // Camera pad: where the finger is (dot drawn while a finger is on the pad)
     CGPoint _knob;
     BOOL _knobActive;
 }
@@ -52,7 +38,6 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
         _overlay = overlay;
         _spec = spec;
         _opacity = 70;
-        _stickSector = -1;
 
         self.opaque = NO;
         self.backgroundColor = [UIColor clearColor];
@@ -82,8 +67,6 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
     _pressedKey = NO;
     _latched = NO;
     _locked = NO;
-    _stickDirs = 0;
-    _stickSector = -1;
     _knobActive = NO;
     [self setNeedsDisplay];
 }
@@ -148,7 +131,7 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
     [circle stroke];
 
     if (_spec.kind == NineDKeyKindCameraStick) {
-        [self drawStickCenterX:cx centerY:cy radius:r alpha:alpha];
+        [self drawCameraPadCenterX:cx centerY:cy radius:r alpha:alpha];
     }
     else {
         [self drawLabelsCenterX:cx centerY:cy width:w active:active];
@@ -192,56 +175,45 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
     }
 }
 
-- (void)drawStickCenterX:(CGFloat)cx centerY:(CGFloat)cy radius:(CGFloat)r alpha:(CGFloat)alpha {
-    // Arrow marks at the 4 edges; lit when that arrow key is held
-    CGFloat a = r * 0.16;
-    [self drawArrowX:cx - r * 0.78 y:cy size:a dir:NINED_DIR_LEFT alpha:alpha];
-    [self drawArrowX:cx + r * 0.78 y:cy size:a dir:NINED_DIR_RIGHT alpha:alpha];
-    [self drawArrowX:cx y:cy - r * 0.78 size:a dir:NINED_DIR_UP alpha:alpha];
-    [self drawArrowX:cx y:cy + r * 0.78 size:a dir:NINED_DIR_DOWN alpha:alpha];
-
-    CGPoint knob = _knobActive ? _knob : CGPointMake(cx, cy);
-    CGFloat knobRadius = r * 0.32;
-    [NineDColor(NINED_RGB_GOLD, _knobActive ? 230.0 / 255.0 : MAX(alpha, 120.0 / 255.0)) setFill];
-    [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(knob.x - knobRadius, knob.y - knobRadius,
-                                                       2 * knobRadius, 2 * knobRadius)] fill];
+// Camera pad: a round drag area with its label (no arrows: it drags with the right
+// mouse button). While a finger is on it, a dot shows where the finger is.
+- (void)drawCameraPadCenterX:(CGFloat)cx centerY:(CGFloat)cy radius:(CGFloat)r alpha:(CGFloat)alpha {
+    // Thin inner ring so it reads as a pad rather than a button
+    CGFloat innerRadius = r * 0.62;
+    UIBezierPath *inner = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(cx - innerRadius, cy - innerRadius,
+                                                                            2 * innerRadius, 2 * innerRadius)];
+    inner.lineWidth = RING_WIDTH;
+    [NineDColor(NINED_RGB_GOLD, MAX(alpha, 120.0 / 255.0) * 0.6) setStroke];
+    [inner stroke];
 
     NSString *label = _spec.label;
-    if (!_knobActive && label != nil) {
-        UIFont *font = [self fittedFont:label size:r * 0.22 maxWidth:r * 1.2];
-        [self drawText:label font:font color:NineDColor(NINED_RGB_TEXT, 1.0) centerX:cx baseline:cy + r * 0.55];
+    if (label != nil) {
+        UIFont *font = [self fittedFont:label size:r * 0.34 maxWidth:r * 1.4];
+        [self drawText:label font:font color:NineDColor(NINED_RGB_TEXT, 1.0) centerX:cx baseline:NineDCenteredBaseline(font, cy)];
+    }
+
+    if (_knobActive) {
+        CGFloat dotRadius = r * 0.24;
+        [NineDColor(NINED_RGB_GOLD, 0.6) setFill];
+        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(_knob.x - dotRadius, _knob.y - dotRadius,
+                                                           2 * dotRadius, 2 * dotRadius)] fill];
     }
 }
 
-- (void)drawArrowX:(CGFloat)x y:(CGFloat)y size:(CGFloat)a dir:(int)dir alpha:(CGFloat)alpha {
-    UIBezierPath *path = [UIBezierPath bezierPath];
-    switch (dir) {
-        case NINED_DIR_LEFT:
-            [path moveToPoint:CGPointMake(x - a, y)];
-            [path addLineToPoint:CGPointMake(x + a, y - a)];
-            [path addLineToPoint:CGPointMake(x + a, y + a)];
-            break;
-        case NINED_DIR_RIGHT:
-            [path moveToPoint:CGPointMake(x + a, y)];
-            [path addLineToPoint:CGPointMake(x - a, y - a)];
-            [path addLineToPoint:CGPointMake(x - a, y + a)];
-            break;
-        case NINED_DIR_UP:
-            [path moveToPoint:CGPointMake(x, y - a)];
-            [path addLineToPoint:CGPointMake(x - a, y + a)];
-            [path addLineToPoint:CGPointMake(x + a, y + a)];
-            break;
-        default:
-            [path moveToPoint:CGPointMake(x, y + a)];
-            [path addLineToPoint:CGPointMake(x - a, y - a)];
-            [path addLineToPoint:CGPointMake(x + a, y - a)];
-            break;
+// Keeps the finger dot inside the pad
+- (void)setKnobPoint:(CGPoint)point {
+    CGFloat w = self.bounds.size.width;
+    CGFloat h = self.bounds.size.height;
+    CGFloat r = MIN(w, h) / 2;
+    CGFloat dx = point.x - w / 2;
+    CGFloat dy = point.y - h / 2;
+    CGFloat dist = sqrt(dx * dx + dy * dy);
+    if (dist > r && dist > 0) {
+        _knob = CGPointMake(w / 2 + dx * r / dist, h / 2 + dy * r / dist);
     }
-    [path closePath];
-
-    BOOL lit = (_stickDirs & dir) != 0;
-    [NineDColor(lit ? 0xFFFFFF : NINED_RGB_GOLD, lit ? 1.0 : MAX(alpha, 150.0 / 255.0)) setFill];
-    [path fill];
+    else {
+        _knob = point;
+    }
 }
 
 #pragma mark - Touch
@@ -269,13 +241,16 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
 
     _downTime = [NSProcessInfo processInfo].systemUptime;
     if (_spec.kind == NineDKeyKindCameraStick) {
+        CGPoint point = [touch locationInView:self];
         _knobActive = YES;
-        [self updateStick:[touch locationInView:self]];
+        [self setKnobPoint:point];
+        [overlay keyViewDown:self];
+        [overlay cameraPadBegan:self point:point];
     }
     else {
         _pressedKey = YES;
+        [overlay keyViewDown:self];
     }
-    [overlay keyViewDown:self];
     [self setNeedsDisplay];
 }
 
@@ -295,7 +270,12 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
     }
 
     if (_spec.kind == NineDKeyKindCameraStick) {
-        [self updateStick:[touch locationInView:self]];
+        CGPoint point = [touch locationInView:self];
+        if (_knobActive) {
+            [self setKnobPoint:point];
+            [self setNeedsDisplay];
+        }
+        [overlay cameraPadMoved:self point:point];
     }
 }
 
@@ -327,82 +307,11 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
     _pressedKey = NO;
     if (_spec.kind == NineDKeyKindCameraStick) {
         _knobActive = NO;
-        [self setStickDirs:0 strength:0];
+        // Lets go of the right mouse button (nothing is sent for a tap)
+        [overlay cameraPadEnded:self];
     }
     [overlay keyViewUp:self wasPressed:wasPressed cancelled:cancelled];
     [self setNeedsDisplay];
-}
-
-- (void)updateStick:(CGPoint)point {
-    CGFloat w = self.bounds.size.width;
-    CGFloat h = self.bounds.size.height;
-    CGFloat r = MIN(w, h) / 2;
-    CGFloat dx = point.x - w / 2;
-    CGFloat dy = point.y - h / 2;
-    CGFloat dist = sqrt(dx * dx + dy * dy);
-
-    // Keep the knob inside the stick
-    if (dist > r && dist > 0) {
-        _knob = CGPointMake(w / 2 + dx * r / dist, h / 2 + dy * r / dist);
-    }
-    else {
-        _knob = point;
-    }
-
-    int dirs = 0;
-    int sector = -1;
-    // How far past the dead zone the finger is: 0 at the dead zone edge, 1 at the rim.
-    // Only a fraction of the stick radius, so it does not depend on points, pixels or
-    // the screen scale.
-    CGFloat strength = 0;
-    BOOL outsideDeadZone = (_stickDirs != 0) ? (dist >= r * STICK_DEADZONE_EXIT)
-                                             : (dist > r * STICK_DEADZONE);
-    if (r > 0 && outsideDeadZone) {
-        strength = (dist / r - STICK_DEADZONE) / (1.0 - STICK_DEADZONE);
-        strength = MAX(0.0, MIN(1.0, strength));
-        // 8 sectors of 45 degrees, 0 = right, counter-clockwise (screen y points down)
-        double angle = atan2(-dy, dx) * 180.0 / M_PI;
-        if (_stickDirs != 0 && _stickSector >= 0) {
-            // A direction is held: keep it until the finger is clearly past its edge
-            double diff = fmod(angle - _stickSector * 45.0, 360.0);
-            if (diff > 180.0) {
-                diff -= 360.0;
-            }
-            else if (diff < -180.0) {
-                diff += 360.0;
-            }
-            if (fabs(diff) <= STICK_SECTOR_HALF + STICK_SECTOR_HYSTERESIS) {
-                sector = _stickSector;
-            }
-        }
-        if (sector < 0) {
-            sector = (int)floor(angle / 45.0 + 0.5);
-            sector = ((sector % 8) + 8) % 8;
-        }
-        switch (sector) {
-            case 0: dirs = NINED_DIR_RIGHT; break;
-            case 1: dirs = NINED_DIR_RIGHT | NINED_DIR_UP; break;
-            case 2: dirs = NINED_DIR_UP; break;
-            case 3: dirs = NINED_DIR_LEFT | NINED_DIR_UP; break;
-            case 4: dirs = NINED_DIR_LEFT; break;
-            case 5: dirs = NINED_DIR_LEFT | NINED_DIR_DOWN; break;
-            case 6: dirs = NINED_DIR_DOWN; break;
-            default: dirs = NINED_DIR_RIGHT | NINED_DIR_DOWN; break;
-        }
-    }
-    _stickSector = sector;
-    [self setStickDirs:dirs strength:strength];
-    [self setNeedsDisplay];
-}
-
-// The overlay decides how the arrows are sent (held or pulsed for the camera speed),
-// so it gets every change of direction or strength
-- (void)setStickDirs:(int)dirs strength:(CGFloat)strength {
-    _stickDirs = dirs;
-    if (dirs == 0) {
-        _stickSector = -1;
-    }
-    [_overlay stickMovedDirs:dirs strength:strength];
 }
 
 @end

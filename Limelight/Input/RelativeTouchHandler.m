@@ -7,6 +7,7 @@
 //
 
 #import "RelativeTouchHandler.h"
+#import "NineDMobile.h"
 
 #include <Limelight.h>
 
@@ -104,6 +105,10 @@ static const int REFERENCE_HEIGHT = 720;
             
             if (deltaX != 0 || deltaY != 0) {
                 LiSendMouseMoveEvent(deltaX, deltaY);
+#if TARGET_OS_IOS
+                // 9D Mobile: the camera pad must not put the cursor back on an old spot
+                [NineDMobile forgetHostCursor];
+#endif
                 touchLocation = currentLocation;
                 
                 // If we've moved far enough to confirm this wasn't just human/machine error,

@@ -16,6 +16,7 @@
 #import "RelativeTouchHandler.h"
 #import "AbsoluteTouchHandler.h"
 #import "KeyboardInputField.h"
+#import "NineDMobile.h"
 
 @implementation StreamView {
     OnScreenControls* onScreenControls;
@@ -718,7 +719,15 @@
     // mouse motion when using a Citrix X1 mouse.
     if (normalizedLocation.x != lastMouseX || normalizedLocation.y != lastMouseY || !isMouse) {
         if (lastMouseX != 0 || lastMouseY != 0 || !isMouse) {
-            LiSendMousePositionEvent(normalizedLocation.x, normalizedLocation.y, videoSize.width, videoSize.height);
+            short posX = (short)normalizedLocation.x;
+            short posY = (short)normalizedLocation.y;
+            short refWidth = (short)videoSize.width;
+            short refHeight = (short)videoSize.height;
+            LiSendMousePositionEvent(posX, posY, refWidth, refHeight);
+#if TARGET_OS_IOS
+            // 9D Mobile: the camera pad puts the cursor back here after a drag
+            [NineDMobile noteHostCursorX:posX y:posY refWidth:refWidth refHeight:refHeight];
+#endif
         }
         
         if (isMouse) {
