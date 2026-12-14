@@ -26,12 +26,17 @@ NSString* const PairManagerBusyError = @"Another pairing attempt is already in p
 // While the launcher shows its QR it answers pending requests with exactly this name using
 // the QR's PIN, so a manual pairing must never use it (it would get the wrong PIN).
 static NSString* const NineDPairingDeviceName = @"9DMobile";
-// Name for a manual pairing: the phone's name, never empty and never "9DMobile" (then the
-// device type: "iPad" on an iPad, "iPhone" otherwise)
+// Used when the device's name is empty, unusable or happens to be the reserved name above:
+// the device type ("iPad" on an iPad, "iPhone" otherwise)
+static NSString* NineDFallbackDeviceName(void) {
+    return NineDIsPad() ? @"iPad" : @"iPhone";
+}
+
+// Name for a manual pairing: the phone's name, never empty and never "9DMobile"
 static NSString* NineDManualDeviceName(NSString* name) {
     NSString* trimmed = [name stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (trimmed.length == 0 || [trimmed caseInsensitiveCompare:NineDPairingDeviceName] == NSOrderedSame) {
-        return NineDIsPad() ? @"iPad" : @"iPhone";
+        return NineDFallbackDeviceName();
     }
     return trimmed;
 }
@@ -167,7 +172,7 @@ static NSString* NineDManualDeviceName(NSString* name) {
 #if TARGET_OS_IOS
     // 9D Mobile: never pass NULL to the pairing code (encoding fails on a broken UTF-16 name)
     if (encodedDeviceName.length == 0) {
-        encodedDeviceName = NineDFallbackDeviceName;
+        encodedDeviceName = NineDFallbackDeviceName();
     }
 #endif
 
