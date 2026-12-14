@@ -56,7 +56,9 @@ static const double CAMERA_SPEED_FACTOR[3] = {0.6, 1.0, 1.6};
 // (about 19 px apart at 1920 wide) are used in turn, so two presses in a row are never
 // a double click (a right double click on another player opens the party menu).
 static const double CAMERA_PARK_X[2] = {0.50, 0.51};
-static const double CAMERA_PARK_Y = 0.33;
+// A little lower than a third of the height: the cursor may drift further up than down
+// before a repark (see CAMERA_DRIFT_*), and the target / zone windows are at the top
+static const double CAMERA_PARK_Y = 0.36;
 // Reference size of the parked position (position = fraction * reference)
 static const short CAMERA_PARK_REF = 10000;
 // Wait after parking the cursor before pressing the right button: the game reads the
@@ -65,11 +67,17 @@ static const NSTimeInterval CAMERA_PRESS_DELAY = 0.050;
 // Wait after releasing the right button before the cursor is moved, so the game
 // handles the release where the button was held
 static const NSTimeInterval CAMERA_RELEASE_DELAY = 0.040;
-// Counts sent since the right button went down after which the cursor is parked again
-// (release, park, press) before it can drift onto a game window. The camera keeps the
-// rest of the movement and goes on after the new press.
+// Counts sent on each axis since the right button went down, as a path length (every
+// count adds, whatever its direction), after which the cursor is parked again (release,
+// park, press) before it can drift onto a game window. The camera keeps the rest of the
+// movement and goes on after the new press.
+// Path length, not the net total: Windows moves the cursor by accelerated pixels
+// ("Enhance pointer precision" applies to the relative moves Sunshine sends) while the
+// camera gets the exact counts, so a fast swipe one way and a slow swipe back cancel in
+// counts but not on the screen. With an acceleration gain g, the cursor stays within
+// g * CAMERA_DRIFT_* pixels of the safe point.
 static const int CAMERA_DRIFT_X = 200;
-static const int CAMERA_DRIFT_Y = 120;
+static const int CAMERA_DRIFT_Y = 80;
 
 // Camera pad steps
 typedef NS_ENUM(NSInteger, NineDCameraState) {
@@ -83,6 +91,10 @@ typedef NS_ENUM(NSInteger, NineDCameraState) {
     NineDCameraStateDragging,
     // Right button released to park again, waiting CAMERA_RELEASE_DELAY to move the cursor
     NineDCameraStateReparking,
+    // A finger is on the stream (it moves the cursor and clicks there): right button up,
+    // pad motion ignored. Goes on (park, press) CAMERA_RELEASE_DELAY after the last
+    // stream finger is lifted, if the pad finger is still down.
+    NineDCameraStateSuspended,
 };
 
 static CGFloat NineDClamp(CGFloat value, CGFloat lo, CGFloat hi) {
@@ -207,9 +219,10 @@ static int NineDVkForModifier(uint8_t modBit) {
     // Motion not sent yet, in counts (keeps the fraction, so slow drags still move)
     double _camPendingX;
     double _camPendingY;
-    // Counts sent since the right button went down (how far the cursor drifted)
-    int _camSentX;
-    int _camSentY;
+    // Path length in counts sent on each axis since the right button went down
+    // (bounds how far the cursor can have drifted, see CAMERA_DRIFT_*)
+    int _camPathX;
+    int _camPathY;
     // Which of the two park points the next press uses
     NSUInteger _camParkIndex;
     // Bumped to cancel the pending park / press step and the pending cursor restore
@@ -261,8 +274,19 @@ static int NineDVkForModifier(uint8_t modBit) {
         self.opaque = NO;
         self.multipleTouchEnabled = YES;
         self.hidden = YES;
+
+        // Fingers put on / lifted from the stream (posted by StreamView before it sends
+        // the touch to the PC), so the camera pad can let go of the right button first
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(streamTouchesChanged:)
+                                                     name:NineDStreamTouchesChangedNotification
+                                                   object:nil];
     }
     return self;
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
 - (void)layoutSubviews {
@@ -1065,6 +1089,13 @@ static int NineDVkForModifier(uint8_t modBit) {
         return;
     }
 
+    if (_camState == NineDCameraStateSuspended) {
+        // The stream finger owns the cursor: this motion is dropped, the camera goes on
+        // from here once the stream is free again
+        _camLastPoint = point;
+        return;
+    }
+
     // Finger right = camera turns right, finger down = camera tilts down (same as the
     // mouse on the PC). While parking, the motion waits in _camPending*.
     _camPendingX += (point.x - _camLastPoint.x) * _camScale;
@@ -1082,11 +1113,25 @@ static int NineDVkForModifier(uint8_t modBit) {
 - (void)cameraStartDrag {
     // A cursor restore of the previous drag that is still waiting is not needed any more
     _camRestoreToken++;
+    if ([NineDMobile streamTouchCount] > 0) {
+        // A finger is already on the stream: do not move the cursor from under it, start
+        // once it is lifted (nothing was sent yet, the button is up)
+        _camState = NineDCameraStateSuspended;
+        _camPhaseToken++;
+        _camPendingX = 0;
+        _camPendingY = 0;
+        return;
+    }
     [self cameraParkAndPress];
 }
 
 // Moves the cursor to the next safe point and presses the right button a little later
+// (never while a finger is on the stream: it waits in Suspended until the stream is free)
 - (void)cameraParkAndPress {
+    if ([NineDMobile streamTouchCount] > 0) {
+        [self cameraSuspend];
+        return;
+    }
     NSUInteger index = _camParkIndex % 2;
     _camParkIndex = (index + 1) % 2;
     LiSendMousePositionEvent((short)lround(CAMERA_PARK_X[index] * CAMERA_PARK_REF),
@@ -1111,10 +1156,15 @@ static int NineDVkForModifier(uint8_t modBit) {
         [self cameraReleaseNow];
         return;
     }
+    if ([NineDMobile streamTouchCount] > 0) {
+        // A stream finger came down meanwhile: the cursor is under it now, so no press
+        [self cameraSuspend];
+        return;
+    }
     LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_RIGHT);
     _camState = NineDCameraStateDragging;
-    _camSentX = 0;
-    _camSentY = 0;
+    _camPathX = 0;
+    _camPathY = 0;
     // Motion made while parking
     [self cameraFlush];
 }
@@ -1128,14 +1178,17 @@ static int NineDVkForModifier(uint8_t modBit) {
     // Whole counts only; the fraction stays for the next move
     int wantX = (int)_camPendingX;
     int wantY = (int)_camPendingY;
-    int sendX = NineDClampInt(wantX, -CAMERA_DRIFT_X - _camSentX, CAMERA_DRIFT_X - _camSentX);
-    int sendY = NineDClampInt(wantY, -CAMERA_DRIFT_Y - _camSentY, CAMERA_DRIFT_Y - _camSentY);
+    // Room left on each axis: motion back does not give room back (see CAMERA_DRIFT_*)
+    int roomX = MAX(0, CAMERA_DRIFT_X - _camPathX);
+    int roomY = MAX(0, CAMERA_DRIFT_Y - _camPathY);
+    int sendX = NineDClampInt(wantX, -roomX, roomX);
+    int sendY = NineDClampInt(wantY, -roomY, roomY);
     if (sendX != 0 || sendY != 0) {
         LiSendMouseMoveEvent((short)sendX, (short)sendY);
         _camPendingX -= sendX;
         _camPendingY -= sendY;
-        _camSentX += sendX;
-        _camSentY += sendY;
+        _camPathX += abs(sendX);
+        _camPathY += abs(sendY);
     }
     if (sendX != wantX || sendY != wantY) {
         // The cursor went as far as allowed: park it again, the rest follows after
@@ -1192,6 +1245,10 @@ static int NineDVkForModifier(uint8_t modBit) {
             // The button is already up (released less than CAMERA_RELEASE_DELAY ago)
             [self cameraRestoreCursorAfter:CAMERA_RELEASE_DELAY];
             break;
+        case NineDCameraStateSuspended:
+            // The button is already up and the cursor is where the stream finger put it
+            // (that finger may still be down): leave it there
+            break;
     }
 }
 
@@ -1232,8 +1289,81 @@ static int NineDVkForModifier(uint8_t modBit) {
     _camRestoreToken++;
     _camPendingX = 0;
     _camPendingY = 0;
-    _camSentX = 0;
-    _camSentY = 0;
+    _camPathX = 0;
+    _camPathY = 0;
+}
+
+#pragma mark - Camera pad and stream fingers
+
+// The stream input (StreamView) moves the cursor to a finger on the stream and clicks
+// there. The right button of the pad must never be down at that moment: the cursor
+// would land with it held on whatever window the finger touched (bag, quick slots...
+// act on the right button release), and the camera would jump. StreamView posts this
+// before it sends the touch down to the PC, and again when a stream finger is lifted.
+- (void)streamTouchesChanged:(NSNotification *)note {
+    if (_destroyed) {
+        return;
+    }
+    if ([NineDMobile streamTouchCount] > 0) {
+        [self cameraSuspend];
+    }
+    else if (_camState == NineDCameraStateSuspended) {
+        [self cameraScheduleResume];
+    }
+}
+
+// Lets go of the right button (if down) and waits for the stream to be free.
+// Nothing to do when no drag runs (Idle) or nothing was sent yet (Armed: the drag start
+// checks the stream itself).
+- (void)cameraSuspend {
+    switch (_camState) {
+        case NineDCameraStateIdle:
+        case NineDCameraStateArmed:
+            return;
+        case NineDCameraStateDragging:
+            LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_RIGHT);
+            break;
+        case NineDCameraStateParking:
+        case NineDCameraStateReparking:
+        case NineDCameraStateSuspended:
+            // The button is up; only the pending park / press / resume step is cancelled
+            break;
+    }
+    _camState = NineDCameraStateSuspended;
+    // No press, repark or resume step may run any more
+    _camPhaseToken++;
+    // A cursor restore still waiting from an earlier drag would move the cursor away
+    // from under the stream finger
+    _camRestoreToken++;
+    _camPendingX = 0;
+    _camPendingY = 0;
+}
+
+// The last stream finger was lifted while the pad finger is still down: park and press
+// again, after CAMERA_RELEASE_DELAY so the game handles that finger's click (sent right
+// after this by the stream input) where it was
+- (void)cameraScheduleResume {
+    NSUInteger token = ++_camPhaseToken;
+    __weak NineDKeyOverlay *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(CAMERA_RELEASE_DELAY * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        [weakSelf cameraResumeStep:token];
+    });
+}
+
+- (void)cameraResumeStep:(NSUInteger)token {
+    if (token != _camPhaseToken || _camState != NineDCameraStateSuspended) {
+        // Pad finger lifted, a new stream finger came down, or everything released
+        return;
+    }
+    if (![self cameraInputAllowed]) {
+        [self cameraReleaseNow];
+        return;
+    }
+    // (Parks only if the stream is still free, else stays Suspended)
+    _camPendingX = 0;
+    _camPendingY = 0;
+    [self cameraParkAndPress];
 }
 
 #pragma mark - Release

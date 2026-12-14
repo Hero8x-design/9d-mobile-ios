@@ -23,6 +23,9 @@ FOUNDATION_EXPORT NSString *const NineDOnlyGameKey;
 FOUNDATION_EXPORT NSString *const NineDLastPcKey;
 // "Camera speed" of the on-screen camera pad (NineDCameraSpeed value)
 FOUNDATION_EXPORT NSString *const NineDCameraSpeedKey;
+// Posted (main thread, no object) when the number of fingers on the stream changes;
+// read it with +streamTouchCount
+FOUNDATION_EXPORT NSString *const NineDStreamTouchesChangedNotification;
 
 // Camera pad drag speeds, in the order of the settings row
 typedef NS_ENUM(NSInteger, NineDCameraSpeed) {
@@ -49,6 +52,13 @@ typedef NS_ENUM(NSInteger, NineDCameraSpeed) {
 + (void)forgetHostCursor;
 // NO (and the outputs untouched) when no position is known
 + (BOOL)getHostCursorX:(short *)x y:(short *)y refWidth:(short *)refWidth refHeight:(short *)refHeight;
+
+// Fingers on the stream itself (not on the 9D keys, no real mouse). StreamView sets it
+// before it sends a touch down to the PC and when a finger is lifted or cancelled; every
+// change posts NineDStreamTouchesChangedNotification at once on the main thread.
+// Main thread only.
++ (void)noteStreamTouchCount:(NSUInteger)count;
++ (NSUInteger)streamTouchCount;
 
 // uuid of the PC the 9D game was last started on, or nil
 + (NSString *)lastPcUuid;

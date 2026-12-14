@@ -19,6 +19,7 @@ NSString *const NineDAutoResolutionKey = @"checkbox_9d_auto_resolution";
 NSString *const NineDOnlyGameKey = @"checkbox_9d_only_game";
 NSString *const NineDLastPcKey = @"9d_last_pc";
 NSString *const NineDCameraSpeedKey = @"list_9d_camera_speed";
+NSString *const NineDStreamTouchesChangedNotification = @"NineDStreamTouchesChanged";
 
 // The toast on screen (main thread only)
 static UILabel *sToastLabel;
@@ -26,6 +27,9 @@ static UILabel *sToastLabel;
 // Last absolute cursor position sent by the stream input (main thread only)
 static BOOL sHostCursorKnown;
 static short sHostCursorX, sHostCursorY, sHostCursorRefWidth, sHostCursorRefHeight;
+
+// Fingers on the stream right now (main thread only)
+static NSUInteger sStreamTouchCount;
 
 @implementation NineDMobile
 
@@ -84,6 +88,19 @@ static short sHostCursorX, sHostCursorY, sHostCursorRefWidth, sHostCursorRefHeig
     *refWidth = sHostCursorRefWidth;
     *refHeight = sHostCursorRefHeight;
     return YES;
+}
+
++ (void)noteStreamTouchCount:(NSUInteger)count {
+    if (count == sStreamTouchCount) {
+        return;
+    }
+    sStreamTouchCount = count;
+    [[NSNotificationCenter defaultCenter] postNotificationName:NineDStreamTouchesChangedNotification
+                                                        object:nil];
+}
+
++ (NSUInteger)streamTouchCount {
+    return sStreamTouchCount;
 }
 
 + (NSString *)lastPcUuid {

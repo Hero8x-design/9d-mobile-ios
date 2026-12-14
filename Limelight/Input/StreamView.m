@@ -55,7 +55,11 @@
     self->interactionDelegate = interactionDelegate;
     self->controllerSupport = controllerSupport;
     self->streamAspectRatio = (float)streamConfig.width / (float)streamConfig.height;
-    
+#if TARGET_OS_IOS
+    // 9D Mobile: no finger of an earlier stream can still count
+    [NineDMobile noteStreamTouchCount:0];
+#endif
+
     TemporarySettings* settings = [[[DataManager alloc] init] getSettings];
 
     // The video can extend past our bounds when it's scaled to fill them
@@ -363,7 +367,29 @@
 
 #endif
 
+#if TARGET_OS_IOS
+// 9D Mobile: tells the camera pad how many fingers are on the stream now (fingers on
+// the 9D keys belong to other views; a real mouse is not a finger). Called before the
+// touch is sent to the PC, so a right button held by the pad is released first.
+- (void)nineDNoteStreamTouches:(UIEvent *)event {
+    NSUInteger count = 0;
+    for (UITouch *touch in [event touchesForView:self]) {
+        if (touch.type == UITouchTypeIndirectPointer) {
+            continue;
+        }
+        if (touch.phase == UITouchPhaseEnded || touch.phase == UITouchPhaseCancelled) {
+            continue;
+        }
+        count++;
+    }
+    [NineDMobile noteStreamTouchCount:count];
+}
+#endif
+
 - (void)touchesBegan:(NSSet *)touches withEvent:(UIEvent *)event {
+#if TARGET_OS_IOS
+    [self nineDNoteStreamTouches:event];
+#endif
     if ([self handleMouseButtonEvent:BUTTON_ACTION_PRESS
                           forTouches:touches
                            withEvent:event]) {
@@ -661,6 +687,10 @@
 }
 
 - (void)touchesEnded:(NSSet *)touches withEvent:(UIEvent *)event {
+#if TARGET_OS_IOS
+    // (The pad goes on only CAMERA_RELEASE_DELAY later, after the release sent below)
+    [self nineDNoteStreamTouches:event];
+#endif
     if ([self handleMouseButtonEvent:BUTTON_ACTION_RELEASE
                           forTouches:touches
                            withEvent:event]) {
@@ -688,6 +718,9 @@
 }
 
 - (void)touchesCancelled:(NSSet *)touches withEvent:(UIEvent *)event {
+#if TARGET_OS_IOS
+    [self nineDNoteStreamTouches:event];
+#endif
     // Release any on-screen controls held by these touches, so they don't
     // keep a stick deflected (or get re-applied when the controls are laid
     // out again) after the system cancels the touches
