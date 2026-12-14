@@ -9,6 +9,7 @@
 
 #if TARGET_OS_IOS
 
+#import <GameController/GameController.h>
 #import "NineDKeyOverlay.h"
 #import "NineDKeyDefaults.h"
 
@@ -230,6 +231,15 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
     }
     UITouch *touch = [touches anyObject];
     if (touch == nil) {
+        return;
+    }
+    // iPad trackpad / mouse: GCMouse already sends its buttons to the PC wherever the
+    // pointer is (StreamView leaves such clicks to GCMouse too). A click on a key would
+    // also press the key, so a pointer click is ignored here (swallowed, it is not passed
+    // on to the stream either). Fingers on the keys work as always. Same rule as
+    // StreamView handleMouseButtonEvent: on an iPhone the pointer may not come via GCMouse.
+    if (touch.type == UITouchTypeIndirectPointer && [GCMouse current] != nil &&
+        [UIDevice currentDevice].userInterfaceIdiom != UIUserInterfaceIdiomPhone) {
         return;
     }
     _touch = touch;

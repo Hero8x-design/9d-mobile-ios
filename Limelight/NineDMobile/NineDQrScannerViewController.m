@@ -13,6 +13,8 @@
 #import "NineDKeyDefaults.h"
 
 @interface NineDQrScannerViewController () <AVCaptureMetadataOutputObjectsDelegate>
+- (void)sessionInterrupted:(NSNotification *)note;
+- (void)sessionInterruptionEnded:(NSNotification *)note;
 @end
 
 @implementation NineDQrScannerViewController {
@@ -129,6 +131,22 @@
     else {
         Log(LOG_W, @"9D QR: no camera input: %@", error);
     }
+    // iPad: keep the camera when other apps share the screen (Stage Manager, windows,
+    // Slide Over), where the system allows it. Otherwise the session is interrupted and
+    // the prompt says why (sessionInterrupted:).
+    if (@available(iOS 16.0, *)) {
+        if (_session.isMultitaskingCameraAccessSupported) {
+            _session.multitaskingCameraAccessEnabled = YES;
+        }
+    }
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(sessionInterrupted:)
+                                                 name:AVCaptureSessionWasInterruptedNotification
+                                               object:_session];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(sessionInterruptionEnded:)
+                                                 name:AVCaptureSessionInterruptionEndedNotification
+                                               object:_session];
 
     _previewLayer = [AVCaptureVideoPreviewLayer layerWithSession:_session];
     _previewLayer.videoGravity = AVLayerVideoGravityResizeAspectFill;
@@ -179,6 +197,54 @@
                                     bounds.size.height - safe.bottom - buttonHeight - 16,
                                     buttonWidth,
                                     buttonHeight);
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+// Turning the iPad over (landscape left <-> right) keeps the same size, so there may be no
+// layout pass: turn the camera picture with the interface here too
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    __weak NineDQrScannerViewController *weakSelf = self;
+    [coordinator animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+        [weakSelf updatePreviewRotation];
+    } completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+        [weakSelf updatePreviewRotation];
+    }];
+}
+
+// Posted on the session's queue: the camera stopped (on an iPad, often because other
+// apps share the screen)
+- (void)sessionInterrupted:(NSNotification *)note {
+    NSNumber *reason = note.userInfo[AVCaptureSessionInterruptionReasonKey];
+    BOOL multitasking = [reason isKindOfClass:[NSNumber class]] &&
+        reason.integerValue == AVCaptureSessionInterruptionReasonVideoDeviceNotAvailableWithMultipleForegroundApps;
+    Log(LOG_W, @"9D QR: camera interrupted (reason %@)", reason);
+    if (!multitasking) {
+        return;
+    }
+    __weak NineDQrScannerViewController *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [weakSelf showPrompt:NineDText(@"qr_camera_multitask")];
+    });
+}
+
+- (void)sessionInterruptionEnded:(NSNotification *)note {
+    Log(LOG_I, @"9D QR: camera back");
+    __weak NineDQrScannerViewController *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [weakSelf showPrompt:NineDText(@"qr_scan_prompt")];
+    });
+}
+
+- (void)showPrompt:(NSString *)text {
+    if (_promptLabel == nil || [_promptLabel.text isEqualToString:text]) {
+        return;
+    }
+    _promptLabel.text = text;
+    [self.view setNeedsLayout];
 }
 
 - (void)viewWillAppear:(BOOL)animated {

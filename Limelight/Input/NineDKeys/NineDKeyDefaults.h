@@ -58,14 +58,41 @@
 FOUNDATION_EXPORT UIColor *NineDColor(uint32_t rgb, CGFloat alpha);
 
 // 9D Mobile text by key (same names as the Android string resources).
-// Vietnamese when the device prefers Vietnamese, English otherwise.
+// Vietnamese when the device prefers Vietnamese, English otherwise. On an iPad a text
+// "<key>~ipad" is used when there is one (says iPad instead of phone).
 FOUNDATION_EXPORT NSString *NineDText(NSString *key);
+
+// YES on an iPad (or the iPad simulator). Safe on any thread.
+FOUNDATION_EXPORT BOOL NineDIsPad(void);
+
+// Revisions of the default layout (saved positions equal to an older default are
+// recognised as never moved by hand)
+// 1 = first layout (Near / Far right of the Camera pad, no Client key)
+// 2 = Near / Far above Close / Chat, Client key on the top line (14/12)
+// 3 = right-hand keys kept apart on squarish (iPad) screens (14/12)
+#define NINED_LAYOUT_REVISION 3
+
+// Corner a key keeps its distance to when the overlay is larger than the layout box
+// (big iPad screens, see NineDKeyOverlay rebuild)
+typedef NS_ENUM(NSInteger, NineDKeyCorner) {
+    // Top line, edit / menu keys and the menu rows
+    NineDKeyCornerTopLeft = 0,
+    // Left column: Near, Far, Close, Chat, Camera pad
+    NineDKeyCornerBottomLeft,
+    // Right-hand keys: Pick up, Attack, 1..5, Tab, Ctrl, Alt, B
+    NineDKeyCornerBottomRight,
+};
 
 @interface NineDKeyDefaults : NSObject
 
 // aspect = overlay width / height, used to space the menu rows so keys do
-// not overlap on wide or squarish screens
+// not overlap on wide or squarish screens (current revision)
 + (NSArray<NineDKeySpec *> *)createWithAspect:(CGFloat)aspect;
+
+// The default layout of one revision (1..NINED_LAYOUT_REVISION, see above)
++ (NSArray<NineDKeySpec *> *)createWithAspect:(CGFloat)aspect revision:(NSInteger)revision;
+
++ (NineDKeyCorner)cornerForKeyId:(NSInteger)keyId;
 
 // Default {x, y, size} of the keys whose place changed since the first layout, as the
 // FIRST layout had them (same fractions as NineDKeySpec), by key id. A saved position

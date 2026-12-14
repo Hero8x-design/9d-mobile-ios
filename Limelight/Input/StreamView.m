@@ -568,10 +568,14 @@
     }
     BOOL firstResponder = keyInputField.isFirstResponder;
     BOOL hardwareKeyboard = GCKeyboard.coalescedKeyboard != nil;
-    Log(LOG_I, @"9D keyboard: check %ld: text field first responder %d, in a window %d, keyboard notification %d, hardware keyboard %d, typing bar %d",
+    // iPad: the bar above the keyboard is in the keyboard's window, so a keyboard is up
+    // even if no notification said so (a floating / split keyboard may not send them all)
+    BOOL pad = [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad;
+    BOOL accessoryShown = pad && keyInputField.inputAccessoryView.window != nil;
+    Log(LOG_I, @"9D keyboard: check %ld: text field first responder %d, in a window %d, keyboard notification %d, hardware keyboard %d, typing bar %d, bar on screen %d",
         (long)attempt, firstResponder, keyInputField.window != nil, nineDKeyboardSeen, hardwareKeyboard,
-        nineDTypingBar != nil);
-    if (!firstResponder || nineDKeyboardSeen || hardwareKeyboard) {
+        nineDTypingBar != nil, accessoryShown);
+    if (!firstResponder || nineDKeyboardSeen || hardwareKeyboard || accessoryShown) {
         // Closed meanwhile, or the keyboard is up (with a hardware keyboard iOS shows only
         // the bar above it: typing on that keyboard works)
         return;
@@ -582,6 +586,13 @@
         keyInputField.inputAccessoryView = [self createKeyboardToolbar];
         [keyInputField reloadInputViews];
         [self nineDScheduleKeyboardCheck:2];
+        return;
+    }
+    if (pad) {
+        // iPad: the 9D keys only step aside where a keyboard really is (NineDKeyOverlay),
+        // so they and the keyboard key (which closes the text field) are still on screen.
+        // Closing here could shut a floating keyboard the check did not see.
+        Log(LOG_W, @"9D keyboard: no keyboard seen on iPad, leaving the text field open");
         return;
     }
     Log(LOG_W, @"9D keyboard: no keyboard came up, closing the text field so the 9D keys come back");

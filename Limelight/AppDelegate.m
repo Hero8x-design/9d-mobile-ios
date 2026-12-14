@@ -247,6 +247,24 @@ static void liLogMessage(const char* format, ...)
     self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene*)scene];
     self.window.rootViewController = [storyboard instantiateInitialViewController];
 
+#if TARGET_OS_IOS
+    // 9D Mobile, iPad: the app asks for full screen landscape (UIRequiresFullScreen: the
+    // stream size and the game's shape are fixed when the game starts, pointer lock and
+    // the deferred edge gestures need full screen). That key is deprecated from iPadOS 26
+    // and may be ignored by later systems, which would make the window resizable: keep it
+    // at least this big then. Wider than any iPad is tall in portrait (at most 1032 pt),
+    // smaller than any iPad screen in landscape (at least 1080 x 744 pt), so full screen
+    // still fits, and the window can never be portrait shaped or tiny.
+    if (@available(iOS 16.0, *)) {
+        if ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad) {
+            UISceneSizeRestrictions* sizeRestrictions = ((UIWindowScene*)scene).sizeRestrictions;
+            if (sizeRestrictions != nil) {
+                sizeRestrictions.minimumSize = CGSizeMake(1040, 700);
+            }
+        }
+    }
+#endif
+
     // Existing code reaches the window through the app delegate
     appDelegate.window = self.window;
     [self.window makeKeyAndVisible];

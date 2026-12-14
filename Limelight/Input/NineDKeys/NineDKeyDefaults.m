@@ -4,7 +4,8 @@
 //
 //  9D Mobile: default layout of the on-screen 9D keys (landscape).
 //  Values come from the design table: x, y in % of the overlay width/height
-//  (top-left corner), s = diameter in % of the overlay height.
+//  (top-left corner), s = diameter in % of the overlay height. On a big iPad screen these
+//  are % of the layout box instead (see NineDKeyOverlay LAYOUT_MAX_HEIGHT).
 //  Same layout and ids as the Android app (NineDKeyDefaults.java).
 //
 
@@ -13,6 +14,7 @@
 #if TARGET_OS_IOS
 
 #include <Limelight.h>
+#include <sys/sysctl.h>
 
 // Size of the small menu keys (fraction of the overlay height)
 static const CGFloat MENU_KEY_SIZE = 0.08;
@@ -108,6 +110,12 @@ static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
         @"frame_fit_detail": @"Fit the phone screen: full screen, no bars (game frame in your phone's shape).",
         @"frame_fit": @"Fit the phone screen",
         @"frame_not_running": @"The game is no longer running on the PC. Choose the game frame to start it again.",
+        // iPad (NineDText uses "<key>~ipad" on an iPad)
+        @"frame_explain~ipad": @"The iPad shows the PC game's whole frame, nothing cut off. A frame with a different shape than your iPad gets black bars. The PC screen switches to the frame while you play and goes back when you quit.",
+        @"frame_fit_detail~ipad": @"Fit the iPad screen: full screen, no bars (game frame in your iPad's shape).",
+        @"frame_fit~ipad": @"Fit the iPad screen",
+        // Next to a frame of the same shape as the screen (iPad picker)
+        @"frame_matches_screen": @"same shape as this screen",
 
         // Text bar above the on-screen keyboard
         @"nd_typing_hint": @"What you type shows here",
@@ -130,7 +138,11 @@ static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
         @"qr_camera_denied": @"9D Remote needs the camera to scan the QR code. Allow it in Settings.",
         @"qr_open_settings": @"Open Settings",
         @"qr_no_camera": @"This device has no camera.",
+        // The camera is not available while other apps share the screen (iPad windows)
+        @"qr_camera_multitask": @"Open 9D Remote full screen to scan the QR code.",
         @"pair_session_busy": @"The PC still has an earlier pairing attempt from this phone (it ends by itself after about 5 minutes). Wait a moment, press \"New code\" in the launcher and scan again.",
+        @"qr_not_found~ipad": @"Cannot connect to the PC. The iPad and the PC must be on the same Wi-Fi/LAN (not a guest network); check the PC firewall.",
+        @"pair_session_busy~ipad": @"The PC still has an earlier pairing attempt from this iPad (it ends by itself after about 5 minutes). Wait a moment, press \"New code\" in the launcher and scan again.",
 
         // Main screens
         @"nd_ok": @"OK",
@@ -236,6 +248,12 @@ static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
         @"frame_fit_detail": @"Vừa màn điện thoại: đầy màn, không viền (khung game theo tỉ lệ điện thoại).",
         @"frame_fit": @"Vừa màn điện thoại",
         @"frame_not_running": @"Game không còn chạy trên PC. Chọn khung game để mở lại.",
+        // iPad (NineDText dùng "<khóa>~ipad" trên iPad)
+        @"frame_explain~ipad": @"iPad hiện trọn khung game trên PC, không cắt mất phần nào. Khung khác tỉ lệ màn iPad sẽ có viền đen. Màn hình PC đổi theo khung khi chơi và trở lại như cũ khi thoát game.",
+        @"frame_fit_detail~ipad": @"Vừa màn iPad: đầy màn, không viền (khung game theo tỉ lệ iPad).",
+        @"frame_fit~ipad": @"Vừa màn iPad",
+        // Cạnh khung cùng tỉ lệ với màn hình (bảng chọn trên iPad)
+        @"frame_matches_screen": @"đúng tỉ lệ màn này",
 
         // Dải chữ phía trên bàn phím ảo
         @"nd_typing_hint": @"Chữ bạn gõ hiện ở đây",
@@ -258,7 +276,11 @@ static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
         @"qr_camera_denied": @"9D Remote cần camera để quét mã QR. Hãy cho phép trong Cài đặt.",
         @"qr_open_settings": @"Mở Cài đặt",
         @"qr_no_camera": @"Thiết bị này không có camera.",
+        // Camera không dùng được khi app khác cùng chia màn hình (cửa sổ trên iPad)
+        @"qr_camera_multitask": @"Mở 9D Remote toàn màn hình để quét mã QR.",
         @"pair_session_busy": @"PC vẫn còn lượt ghép trước của điện thoại này (tự hết sau khoảng 5 phút). Đợi một lát, bấm \"Tạo mã mới\" trên launcher rồi quét lại.",
+        @"qr_not_found~ipad": @"Không kết nối được PC. iPad và PC phải chung Wi-Fi/mạng LAN (không dùng mạng khách); kiểm tra tường lửa.",
+        @"pair_session_busy~ipad": @"PC vẫn còn lượt ghép trước của iPad này (tự hết sau khoảng 5 phút). Đợi một lát, bấm \"Tạo mã mới\" trên launcher rồi quét lại.",
 
         // Màn hình chính
         @"nd_ok": @"OK",
@@ -297,11 +319,37 @@ NSString *NineDText(NSString *key) {
     if (key == nil) {
         return @"";
     }
-    NSString *text = localized[key];
+    // iPad wording first (in the device's language, then English), then the plain text
+    NSString *padKey = NineDIsPad() ? [key stringByAppendingString:@"~ipad"] : nil;
+    NSString *text = padKey != nil ? localized[padKey] : nil;
+    if (text == nil) {
+        text = localized[key];
+    }
+    if (text == nil && padKey != nil) {
+        text = english[padKey];
+    }
     if (text == nil) {
         text = english[key];
     }
     return text != nil ? text : key;
+}
+
+BOOL NineDIsPad(void) {
+    static BOOL pad;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        // Read from the hardware model, not UIDevice (NineDText may run off the main thread)
+        NSString *model = [NSProcessInfo processInfo].environment[@"SIMULATOR_MODEL_IDENTIFIER"];
+        if (model.length == 0) {
+            char machine[64] = {0};
+            size_t length = sizeof(machine) - 1;
+            if (sysctlbyname("hw.machine", machine, &length, NULL, 0) == 0) {
+                model = [NSString stringWithUTF8String:machine];
+            }
+        }
+        pad = [model hasPrefix:@"iPad"];
+    });
+    return pad;
 }
 
 @implementation NineDKeyDefaults
@@ -351,20 +399,32 @@ NSString *NineDText(NSString *key) {
 }
 
 + (NSArray<NineDKeySpec *> *)createWithAspect:(CGFloat)aspect {
-    return [self createWithAspect:aspect legacy:NO];
+    return [self createWithAspect:aspect revision:NINED_LAYOUT_REVISION];
 }
 
 + (NSDictionary<NSNumber *, NSArray<NSNumber *> *> *)legacyDefaultsWithAspect:(CGFloat)aspect {
     NSMutableDictionary<NSNumber *, NSArray<NSNumber *> *> *result = [NSMutableDictionary dictionary];
-    for (NineDKeySpec *spec in [self createWithAspect:aspect legacy:YES]) {
+    for (NineDKeySpec *spec in [self createWithAspect:aspect revision:1]) {
         result[@(spec.keyId)] = @[@(spec.x), @(spec.y), @(spec.size)];
     }
     return result;
 }
 
-// legacy = the first layout (Near / Far right of the Camera pad, no Client key, edit key
-// always at 24%), only used to recognise saved positions that were never moved
-+ (NSArray<NineDKeySpec *> *)createWithAspect:(CGFloat)aspect legacy:(BOOL)legacy {
++ (NineDKeyCorner)cornerForKeyId:(NSInteger)keyId {
+    if (keyId >= NINED_ID_ESC && keyId <= NINED_ID_ZOOM_OUT) {
+        return NineDKeyCornerBottomLeft;
+    }
+    if (keyId >= 110 && keyId <= 120) {
+        return NineDKeyCornerBottomRight;
+    }
+    return NineDKeyCornerTopLeft;
+}
+
+// Revision 1 = the first layout (Near / Far right of the Camera pad, no Client key, edit
+// key always at 24%) and 2 = the layout of 14/12 before the iPad fix: only used to
+// recognise saved positions that were never moved
++ (NSArray<NineDKeySpec *> *)createWithAspect:(CGFloat)aspect revision:(NSInteger)revision {
+    BOOL legacy = revision <= 1;
     NSMutableArray<NineDKeySpec *> *list = [NSMutableArray array];
     CGFloat a = aspect > 0 ? aspect : 16.0 / 9.0;
 
@@ -412,17 +472,25 @@ NSString *NineDText(NSString *key) {
         [list addObject:[self keyWithId:NINED_ID_CHAT labelKey:@"nd_key_chat" hint:@"Enter" vk:NINED_VK_RETURN kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:1 yPct:42.5 sPct:10]];
         [list addObject:[self keyWithId:NINED_ID_CAMERA labelKey:@"nd_key_camera" hint:@"" vk:0 kind:NineDKeyKindCameraStick group:NINED_GROUP_ALWAYS xPct:1 yPct:54 sPct:26]];
     }
-    [list addObject:[self keyWithId:110 labelKey:@"nd_key_pickup" hint:@"Space" vk:NINED_VK_SPACE kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:88 yPct:72 sPct:16]];
-    [list addObject:[self keyWithId:111 labelKey:@"nd_key_attack" hint:@"A" vk:0x41 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:80 yPct:82 sPct:13]];
-    [list addObject:[self keyWithId:112 labelKey:nil hint:@"1" vk:0x31 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:73 yPct:84 sPct:11]];
-    [list addObject:[self keyWithId:113 labelKey:nil hint:@"2" vk:0x32 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:73 yPct:68 sPct:11]];
-    [list addObject:[self keyWithId:114 labelKey:nil hint:@"3" vk:0x33 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:79 yPct:60 sPct:11]];
-    [list addObject:[self keyWithId:115 labelKey:nil hint:@"4" vk:0x34 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:86 yPct:52 sPct:11]];
-    [list addObject:[self keyWithId:116 labelKey:nil hint:@"5" vk:0x35 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:92 yPct:52 sPct:11]];
-    [list addObject:[self keyWithId:117 labelKey:@"nd_key_pk_mode" hint:@"Tab" vk:NINED_VK_TAB kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:92 yPct:34 sPct:10]];
-    [list addObject:[self modWithId:118 labelKey:nil hint:@"Ctrl" vk:NINED_VK_LCONTROL modBit:MODIFIER_CTRL xPct:66 yPct:88 sPct:9]];
-    [list addObject:[self modWithId:119 labelKey:@"nd_key_qinggong" hint:@"Alt" vk:NINED_VK_LMENU modBit:MODIFIER_ALT xPct:66 yPct:74 sPct:9]];
-    [list addObject:[self keyWithId:120 labelKey:@"nd_key_auto" hint:@"B" vk:0x42 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:92 yPct:18 sPct:10]];
+    // Right-hand keys. Their x is a % of the width but their size a % of the height, so on
+    // squarish screens (iPad 4:3 .. 3:2) they pressed together and overlapped ("4" / "5",
+    // "1" / Attack). From revision 3 their distance from the right edge is kept in units of
+    // the height there (2 / a of the design distance); phones (a >= 1.7) are unchanged.
+    CGFloat rs = (revision >= 3 && a < 1.7) ? 2.0 / a : 1.0;
+    CGFloat (^rx)(CGFloat) = ^CGFloat(CGFloat x) {
+        return 100.0 - (100.0 - x) * rs;
+    };
+    [list addObject:[self keyWithId:110 labelKey:@"nd_key_pickup" hint:@"Space" vk:NINED_VK_SPACE kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(88) yPct:72 sPct:16]];
+    [list addObject:[self keyWithId:111 labelKey:@"nd_key_attack" hint:@"A" vk:0x41 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(80) yPct:82 sPct:13]];
+    [list addObject:[self keyWithId:112 labelKey:nil hint:@"1" vk:0x31 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(73) yPct:84 sPct:11]];
+    [list addObject:[self keyWithId:113 labelKey:nil hint:@"2" vk:0x32 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(73) yPct:68 sPct:11]];
+    [list addObject:[self keyWithId:114 labelKey:nil hint:@"3" vk:0x33 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(79) yPct:60 sPct:11]];
+    [list addObject:[self keyWithId:115 labelKey:nil hint:@"4" vk:0x34 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(86) yPct:52 sPct:11]];
+    [list addObject:[self keyWithId:116 labelKey:nil hint:@"5" vk:0x35 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(92) yPct:52 sPct:11]];
+    [list addObject:[self keyWithId:117 labelKey:@"nd_key_pk_mode" hint:@"Tab" vk:NINED_VK_TAB kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(92) yPct:34 sPct:10]];
+    [list addObject:[self modWithId:118 labelKey:nil hint:@"Ctrl" vk:NINED_VK_LCONTROL modBit:MODIFIER_CTRL xPct:rx(66) yPct:88 sPct:9]];
+    [list addObject:[self modWithId:119 labelKey:@"nd_key_qinggong" hint:@"Alt" vk:NINED_VK_LMENU modBit:MODIFIER_ALT xPct:rx(66) yPct:74 sPct:9]];
+    [list addObject:[self keyWithId:120 labelKey:@"nd_key_auto" hint:@"B" vk:0x42 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(92) yPct:18 sPct:10]];
 
     // Keyboard / fill / quit / Client, left of the edit key on the top line
     // (19%, 14%, 9%, 4% at 16:9)

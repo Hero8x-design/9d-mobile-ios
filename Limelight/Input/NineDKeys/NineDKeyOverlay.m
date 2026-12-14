@@ -33,9 +33,27 @@ static const NSInteger DEFAULT_OPACITY = 70;
 static const NSTimeInterval MIN_HOLD_TIME = 0.070;
 // Holding Ctrl this long locks it until it is tapped again
 static const NSTimeInterval CTRL_LOCK_TIME = 0.600;
-// Smallest / largest key diameter in edit mode, as a fraction of the overlay height
+// Smallest / largest key diameter in edit mode, as a fraction of the layout box height
+// (the overlay height on phones, see LAYOUT_MAX_HEIGHT)
 static const CGFloat MIN_EDIT_SIZE = 0.06;
 static const CGFloat MAX_EDIT_SIZE = 0.30;
+// Layout box (iPad): the default layout and the key sizes are made for a box at most this
+// many points high. On a phone (landscape height 320..440 pt) the box is the whole
+// overlay, so nothing changes there. On a big iPad the keys keep the size of a large
+// phone instead of growing with the screen (the Camera pad was 26% of 1004 pt = 50 mm),
+// and each key keeps its distance to its nearest corners (NineDKeyCorner), so the left
+// column and the right-hand keys stay within thumb reach of the bottom corners.
+static const CGFloat LAYOUT_MAX_HEIGHT = 560.0;
+// Squarest layout box: a squarer overlay (a resizable iPad window) lays the keys out in a
+// 4:3 box inside it, so the top line and the menu rows never run into each other
+static const CGFloat LAYOUT_MIN_ASPECT = 4.0 / 3.0;
+// iPad: a window being resized lays out on every frame; the keys are rebuilt once the size
+// has stayed the same this long (and no finger is on a key)
+static const NSTimeInterval RESIZE_SETTLE_TIME = 0.15;
+// iPad: a keyboard covering more than this part of the overlay height hides the keys (all
+// but the keyboard key); a smaller one (hardware keyboard bar, floating keyboard) only
+// hides the keys it covers
+static const CGFloat KEYBOARD_BIG_PART = 1.0 / 3.0;
 // Finger movement (points) before an edit drag starts
 static const CGFloat TOUCH_SLOP = 8.0;
 
@@ -219,6 +237,59 @@ static BOOL NineDIsLegacyDefault(NSArray<NSNumber *> *legacy, double x, double y
            fabs(legacy[2].doubleValue - size) <= tolerance;
 }
 
+// Size of the layout box for an overlay of w x h points (see LAYOUT_MAX_HEIGHT): the whole
+// overlay on phones, at most LAYOUT_MAX_HEIGHT high and never squarer than
+// LAYOUT_MIN_ASPECT on an iPad
+static CGSize NineDLayoutBox(CGFloat w, CGFloat h) {
+    if (h <= LAYOUT_MAX_HEIGHT && w >= h * LAYOUT_MIN_ASPECT) {
+        return CGSizeMake(w, h);
+    }
+    CGFloat aspect = MAX(w / h, LAYOUT_MIN_ASPECT);
+    CGFloat boxHeight = MIN(MIN(h, LAYOUT_MAX_HEIGHT), w / aspect);
+    return CGSizeMake(boxHeight * aspect, boxHeight);
+}
+
+// Default frame of a key (spec fractions of the layout box) in an overlay of w x h. The
+// box sits in the corner the key belongs to (NineDKeyCorner); when the box is the whole
+// overlay (phones) this is simply x * w, y * h, size * h.
+static CGRect NineDDefaultKeyFrame(NineDKeySpec *spec, CGFloat w, CGFloat h, CGSize box) {
+    CGFloat size = NineDClamp(round(spec.size * box.height), 1, MIN(w, h));
+    CGFloat left = spec.x * box.width;
+    CGFloat top = spec.y * box.height;
+    NineDKeyCorner corner = [NineDKeyDefaults cornerForKeyId:spec.keyId];
+    if (corner == NineDKeyCornerBottomRight) {
+        left += w - box.width;
+    }
+    if (corner != NineDKeyCornerTopLeft) {
+        top += h - box.height;
+    }
+    left = NineDClamp(round(left), 0, w - size);
+    top = NineDClamp(round(top), 0, h - size);
+    return CGRectMake(left, top, size, size);
+}
+
+// Default frame of a key in layout revision 2 (before the layout box): x * w, y * h,
+// size * h, kept inside the overlay
+static CGRect NineDRevision2KeyFrame(NineDKeySpec *spec, CGFloat w, CGFloat h) {
+    CGFloat size = NineDClamp(round(spec.size * h), 1, MIN(w, h));
+    CGFloat left = NineDClamp(round(spec.x * w), 0, w - size);
+    CGFloat top = NineDClamp(round(spec.y * h), 0, h - size);
+    return CGRectMake(left, top, size, size);
+}
+
+// YES when a saved {x, y, size} is what edit mode saved for a key that sat at "frame"
+// (x / w, y / h, size / sizeRef, 4 decimals) and was never moved by hand
+static BOOL NineDSavedMatchesFrame(double x, double y, double size, CGRect frame,
+                                   CGFloat w, CGFloat h, CGFloat sizeRef) {
+    if (CGRectIsNull(frame) || w <= 0 || h <= 0 || sizeRef <= 0) {
+        return NO;
+    }
+    const double tolerance = 0.004;
+    return fabs(NineDRound4(frame.origin.x / w) - x) <= tolerance &&
+           fabs(NineDRound4(frame.origin.y / h) - y) <= tolerance &&
+           fabs(NineDRound4(frame.size.width / sizeRef) - size) <= tolerance;
+}
+
 static BOOL NineDIsModifierVk(int vk) {
     return vk == NINED_VK_LCONTROL || vk == NINED_VK_LMENU || vk == NINED_VK_LSHIFT;
 }
@@ -315,6 +386,7 @@ static int NineDCameraParkDirection(double x, double y) {
 - (void)editResetTapped:(id)sender;
 - (void)showKeysTapped:(id)sender;
 - (void)cameraTick:(CADisplayLink *)link;
+- (void)systemKeyboardFrameChanged:(NSNotification *)note;
 @end
 
 @implementation NineDCameraLinkProxy
@@ -342,8 +414,16 @@ static int NineDCameraParkDirection(double x, double y) {
     BOOL _menuOpen;
     BOOL _destroyed;
     BOOL _rebuilding;
-    // Overlay size the current key views were built for (zero = none yet)
+    // Overlay size the current key views were built for (zero = none yet), and its layout
+    // box (NineDLayoutBox; key sizes are saved as fractions of its height)
     CGSize _builtSize;
+    CGSize _builtBox;
+    // iPad: resizable window, keyboards that cover only part of the screen
+    BOOL _isPad;
+    // iPad: bumped to cancel a pending rebuild after a resize (RESIZE_SETTLE_TIME)
+    NSUInteger _resizeToken;
+    // iPad: where the system keyboard is, in screen coordinates (CGRectNull = none / unknown)
+    CGRect _keyboardScreenFrame;
     // The layout 2 move replaced hand-placed left column keys: say so once they show
     BOOL _layoutNotePending;
 
@@ -480,6 +560,21 @@ static int NineDCameraParkDirection(double x, double y) {
                                                  selector:@selector(streamKeyboardChanged:)
                                                      name:NineDStreamKeyboardChangedNotification
                                                    object:nil];
+
+        // iPad: a hardware keyboard (only the bar above it shows) or a floating / split
+        // keyboard leaves most of the screen free, so the keys only step aside where the
+        // keyboard really is (see applyVisibility). Phones keep hiding all keys.
+        _isPad = [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad;
+        _keyboardScreenFrame = CGRectNull;
+        if (_isPad) {
+            for (NSNotificationName name in @[UIKeyboardWillChangeFrameNotification, UIKeyboardDidChangeFrameNotification,
+                                              UIKeyboardWillHideNotification]) {
+                [[NSNotificationCenter defaultCenter] addObserver:self
+                                                         selector:@selector(systemKeyboardFrameChanged:)
+                                                             name:name
+                                                           object:nil];
+            }
+        }
     }
     return self;
 }
@@ -500,10 +595,17 @@ static int NineDCameraParkDirection(double x, double y) {
         return;
     }
     if (!CGSizeEqualToSize(size, _builtSize)) {
-        // Rotation, split view, safe area change...: rebuild for the new size
-        _rebuilding = YES;
-        [self refreshLayout];
-        _rebuilding = NO;
+        if (_isPad && _builtSize.width > 0) {
+            // A resizable iPad window lays out on every frame of a resize: rebuild once
+            // the size has settled (a rebuild lets go of everything held)
+            [self scheduleSettledRebuild];
+        }
+        else {
+            // Rotation, split view, safe area change...: rebuild for the new size
+            _rebuilding = YES;
+            [self refreshLayout];
+            _rebuilding = NO;
+        }
     }
     if (_editBar != nil) {
         _editBar.center = CGPointMake(size.width / 2, size.height / 2);
@@ -512,6 +614,54 @@ static int NineDCameraParkDirection(double x, double y) {
         _toast.center = CGPointMake(size.width / 2, size.height * 0.85);
     }
     [self layoutShowKeysPill];
+}
+
+// iPad: rebuild RESIZE_SETTLE_TIME after the last size change, never while a finger is
+// on a key (a rebuild replaces the views and lets go of what they hold)
+- (void)scheduleSettledRebuild {
+    NSUInteger token = ++_resizeToken;
+    __weak NineDKeyOverlay *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(RESIZE_SETTLE_TIME * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        [weakSelf settledRebuild:token];
+    });
+}
+
+- (void)settledRebuild:(NSUInteger)token {
+    if (_destroyed || token != _resizeToken) {
+        return;
+    }
+    CGSize size = self.bounds.size;
+    if (size.width <= 0 || size.height <= 0 || CGSizeEqualToSize(size, _builtSize)) {
+        return;
+    }
+    if ([self fingerOnKey]) {
+        [self scheduleSettledRebuild];
+        return;
+    }
+    _rebuilding = YES;
+    [self refreshLayout];
+    _rebuilding = NO;
+    if (_editBar != nil) {
+        _editBar.center = CGPointMake(size.width / 2, size.height / 2);
+    }
+    if (_toast != nil) {
+        _toast.center = CGPointMake(size.width / 2, size.height * 0.85);
+    }
+    [self layoutShowKeysPill];
+}
+
+// A key or the Camera pad is being touched (or dragged in edit mode)
+- (BOOL)fingerOnKey {
+    if (_camState != NineDCameraStateIdle || _editTarget != nil) {
+        return YES;
+    }
+    for (NineDKeyView *view in _views) {
+        if (view.pressedKey) {
+            return YES;
+        }
+    }
+    return NO;
 }
 
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
@@ -561,6 +711,9 @@ static int NineDCameraParkDirection(double x, double y) {
         return;
     }
     _builtSize = self.bounds.size;
+    // Phones: the whole overlay. iPad: a box of at most LAYOUT_MAX_HEIGHT points.
+    CGSize box = NineDLayoutBox(w, h);
+    _builtBox = box;
 
     // Where the keys were by default in the first layout (see legacyDefaultsWithAspect)
     NSDictionary<NSNumber *, NSArray<NSNumber *> *> *legacy = [NineDKeyDefaults legacyDefaultsWithAspect:w / h];
@@ -586,32 +739,39 @@ static int NineDCameraParkDirection(double x, double y) {
         }
     }
 
-    for (NineDKeySpec *spec in [NineDKeyDefaults createWithAspect:w / h]) {
+    // Where layout 2 put the keys on this overlay (before the layout box and the iPad
+    // right-hand key spacing; the same places as now on phones)
+    NSMutableDictionary<NSNumber *, NSValue *> *revision2 = [NSMutableDictionary dictionary];
+    for (NineDKeySpec *spec in [NineDKeyDefaults createWithAspect:w / h revision:2]) {
+        revision2[@(spec.keyId)] = [NSValue valueWithCGRect:NineDRevision2KeyFrame(spec, w, h)];
+    }
+
+    for (NineDKeySpec *spec in [NineDKeyDefaults createWithAspect:box.width / box.height]) {
         NineDKeyView *view = [[NineDKeyView alloc] initWithOverlay:self spec:spec];
         view.opacity = _opacity;
 
         // Default position, replaced by the saved one if there is a valid one
-        CGFloat fx = spec.x;
-        CGFloat fy = spec.y;
-        CGFloat fs = spec.size;
+        CGRect frame = NineDDefaultKeyFrame(spec, w, h, box);
         CGFloat sx = 0, sy = 0, ss = 0;
         if ([self loadPositionForId:spec.keyId x:&sx y:&sy size:&ss]) {
-            if (NineDIsLegacyDefault(legacy[@(spec.keyId)], sx, sy, ss)) {
+            NSValue *oldFrame = revision2[@(spec.keyId)];
+            if (NineDIsLegacyDefault(legacy[@(spec.keyId)], sx, sy, ss) ||
+                (oldFrame != nil && NineDSavedMatchesFrame(sx, sy, ss, oldFrame.CGRectValue, w, h, h)) ||
+                NineDSavedMatchesFrame(sx, sy, ss, frame, w, h, box.height)) {
                 // Saved by edit mode (it saves every key) but never moved by hand: the key
-                // takes its current default place (Near / Far moved above Close / Chat)
+                // takes its current default place (Near / Far moved above Close / Chat; iPad:
+                // right-hand keys spaced out, keys sized and placed by the layout box)
                 [_prefs removeObjectForKey:NineDPrefKeyForId(spec.keyId)];
             }
             else {
-                fx = sx;
-                fy = sy;
-                fs = ss;
+                // Moved by hand: same place (fractions of the overlay), size in the box
+                CGFloat size = NineDClamp(round(ss * box.height), 1, MIN(w, h));
+                frame = CGRectMake(NineDClamp(round(sx * w), 0, w - size),
+                                   NineDClamp(round(sy * h), 0, h - size),
+                                   size, size);
             }
         }
-
-        CGFloat size = NineDClamp(round(fs * h), 1, MIN(w, h));
-        CGFloat left = NineDClamp(round(fx * w), 0, w - size);
-        CGFloat top = NineDClamp(round(fy * h), 0, h - size);
-        view.frame = CGRectMake(left, top, size, size);
+        view.frame = frame;
         [self addSubview:view];
         [_views addObject:view];
 
@@ -657,13 +817,26 @@ static int NineDCameraParkDirection(double x, double y) {
 }
 
 - (void)applyVisibility {
-    // Out of the way while the on-screen keyboard is open
-    BOOL on = _shown && !_keyboardOpen;
+    // Out of the way while the on-screen keyboard is open. Phones: all keys. iPad: the keys
+    // under the keyboard; with a big docked keyboard all but the keyboard key, which
+    // stays to close it (see KEYBOARD_BIG_PART).
+    BOOL padKeyboard = _keyboardOpen && _isPad;
+    BOOL on = _shown && (!_keyboardOpen || padKeyboard);
+    CGRect cover = padKeyboard ? [self keyboardCover] : CGRectNull;
+    BOOL bigKeyboard = padKeyboard && [self keyboardHidesKeys];
     // While the PC's client chooser is up only the "Show keys" pill stays
     BOOL keysOn = on && !_chooserKeysHidden;
     for (NineDKeyView *view in _views) {
         // Menu keys are forced visible while editing so they can be placed
         BOOL visible = keysOn && (view.spec.group == NINED_GROUP_ALWAYS || _menuOpen || _editing);
+        if (visible && padKeyboard) {
+            if (bigKeyboard) {
+                visible = view.spec.kind == NineDKeyKindKeyboardToggle && !CGRectIntersectsRect(view.frame, cover);
+            }
+            else if (!CGRectIsNull(cover) && CGRectIntersectsRect(view.frame, cover)) {
+                visible = NO;
+            }
+        }
         view.hidden = !visible;
     }
     _editBar.hidden = !(keysOn && _editing);
@@ -836,6 +1009,61 @@ static int NineDCameraParkDirection(double x, double y) {
     [self applyVisibility];
 }
 
+// iPad: the system keyboard moved, changed size or went away (hardware keyboard bar,
+// floating / split keyboard, docked keyboard). While the stream's keyboard is open the
+// keys under it hide; nothing may stay held on a key that hides.
+- (void)systemKeyboardFrameChanged:(NSNotification *)note {
+    if (_destroyed) {
+        return;
+    }
+    CGRect frame = CGRectNull;
+    if (![note.name isEqualToString:UIKeyboardWillHideNotification]) {
+        NSValue *value = note.userInfo[UIKeyboardFrameEndUserInfoKey];
+        if ([value isKindOfClass:[NSValue class]]) {
+            frame = value.CGRectValue;
+        }
+        // A floating keyboard may report an empty frame
+        if (CGRectIsEmpty(frame)) {
+            frame = CGRectNull;
+        }
+    }
+    BOOL same = CGRectIsNull(frame) ? CGRectIsNull(_keyboardScreenFrame) : CGRectEqualToRect(frame, _keyboardScreenFrame);
+    if (same) {
+        return;
+    }
+    _keyboardScreenFrame = frame;
+    if (_keyboardOpen) {
+        [self releaseAll];
+        [self applyVisibility];
+    }
+}
+
+// iPad: the part of the overlay the system keyboard covers (CGRectNull = none / unknown)
+- (CGRect)keyboardCover {
+    if (CGRectIsNull(_keyboardScreenFrame) || self.window == nil) {
+        return CGRectNull;
+    }
+    // The keyboard frame is in the screen's coordinates
+    UIScreen *screen = self.window.windowScene.screen;
+    CGRect local = screen != nil ? [self convertRect:_keyboardScreenFrame fromCoordinateSpace:screen.coordinateSpace]
+                                 : [self convertRect:_keyboardScreenFrame fromView:nil];
+    CGRect cover = CGRectIntersection(self.bounds, local);
+    return CGRectIsEmpty(cover) ? CGRectNull : cover;
+}
+
+// The open keyboard leaves no room for the keys: always on phones, on an iPad when a
+// docked keyboard covers more than KEYBOARD_BIG_PART of the height
+- (BOOL)keyboardHidesKeys {
+    if (!_keyboardOpen) {
+        return NO;
+    }
+    if (!_isPad) {
+        return YES;
+    }
+    CGRect cover = [self keyboardCover];
+    return !CGRectIsNull(cover) && cover.size.height > self.bounds.size.height * KEYBOARD_BIG_PART;
+}
+
 - (void)setNeedsDisplayForAllKeys {
     for (NineDKeyView *view in _views) {
         [view setNeedsDisplay];
@@ -920,18 +1148,20 @@ static int NineDCameraParkDirection(double x, double y) {
     return NO;
 }
 
-// Saves every key position as fractions of the size the keys were built for
+// Saves every key position as fractions of the size the keys were built for (the size as
+// a fraction of the layout box height, which is the overlay height on phones)
 - (void)savePositions {
     CGFloat w = _builtSize.width;
     CGFloat h = _builtSize.height;
-    if (w <= 0 || h <= 0 || _views.count == 0) {
+    CGFloat sizeRef = _builtBox.height;
+    if (w <= 0 || h <= 0 || sizeRef <= 0 || _views.count == 0) {
         return;
     }
     for (NineDKeyView *view in _views) {
         CGRect frame = view.frame;
         NSDictionary *entry = @{@"x": @(NineDRound4(frame.origin.x / w)),
                                 @"y": @(NineDRound4(frame.origin.y / h)),
-                                @"s": @(NineDRound4(frame.size.width / h))};
+                                @"s": @(NineDRound4(frame.size.width / sizeRef))};
         [_prefs setObject:entry forKey:NineDPrefKeyForId(view.spec.keyId)];
     }
 }
@@ -1223,7 +1453,8 @@ static int NineDCameraParkDirection(double x, double y) {
     if (_editResizing) {
         // Keep it round: one size from the larger drag direction
         CGFloat size = _editStartFrame.size.width + round(MAX(dx, dy));
-        size = NineDClamp(size, round(h * MIN_EDIT_SIZE), round(h * MAX_EDIT_SIZE));
+        CGFloat boxHeight = _builtBox.height > 0 ? _builtBox.height : h;
+        size = NineDClamp(size, round(boxHeight * MIN_EDIT_SIZE), round(boxHeight * MAX_EDIT_SIZE));
         size = MIN(size, MIN(w - frame.origin.x, h - frame.origin.y));
         size = MAX(1.0, size);
         frame.size = CGSizeMake(size, size);
@@ -1468,7 +1699,7 @@ static int NineDCameraParkDirection(double x, double y) {
 // The pad only sends while the keys are on screen (not under the keyboard, not hidden for
 // the client chooser) and not being edited
 - (BOOL)cameraInputAllowed {
-    return !_destroyed && _shown && !_keyboardOpen && !_chooserKeysHidden && !_editing;
+    return !_destroyed && _shown && ![self keyboardHidesKeys] && !_chooserKeysHidden && !_editing;
 }
 
 // Game frame width in PC pixels (the smallest frame when unknown)

@@ -252,10 +252,26 @@ static NSArray<NSArray<NSString *> *> *NineDFrameTable(void) {
                                                                     message:message
                                                              preferredStyle:UIAlertControllerStyleActionSheet];
 
+    // iPad: frames of the screen's own shape (1024 x 768 on a 4:3 iPad) fill it without bars
+    // like "Fit": say so next to them
+    CGFloat screenShape = 0;
+    if (NineDIsPad()) {
+        UIWindow *window = presenter.view.window;
+        CGSize screenSize = window != nil ? window.bounds.size : presenter.view.bounds.size;
+        if (screenSize.width > 0 && screenSize.height > 0) {
+            screenShape = MAX(screenSize.width, screenSize.height) / MIN(screenSize.width, screenSize.height);
+        }
+    }
+
     NSMutableArray<NSString *> *choices = [NSMutableArray arrayWithObject:NineDFrameFit];
     [choices addObjectsFromArray:[self frameSizes]];
     for (NSString *choice in choices) {
         NSString *title = [self titleForFrame:choice];
+        int frameWidth = 0, frameHeight = 0;
+        if (screenShape > 0 && [self parseFrame:choice width:&frameWidth height:&frameHeight] &&
+            fabs((CGFloat)frameWidth / frameHeight - screenShape) < 0.02 * screenShape) {
+            title = [NSString stringWithFormat:@"%@ · %@", title, NineDText(@"frame_matches_screen")];
+        }
         if ([choice isEqualToString:selected]) {
             // Action sheets have no preferred action: mark the last choice
             title = [@"✓ " stringByAppendingString:title];
@@ -278,12 +294,19 @@ static NSArray<NSArray<NSString *> *> *NineDFrameTable(void) {
     }]];
 
     // Required on iPad (action sheets are popovers there)
+    // Anchored to the presenter's view (at the game cell's place): the cell itself may be
+    // replaced while the sheet is open (the app grid reloads), which would leave the arrow
+    // pointing at nothing
     UIPopoverPresentationController *popover = picker.popoverPresentationController;
     if (popover != nil) {
-        UIView *anchor = sourceView != nil ? sourceView : presenter.view;
-        popover.sourceView = anchor;
-        popover.sourceRect = CGRectMake(anchor.bounds.size.width / 2.0, anchor.bounds.size.height / 2.0, 1.0, 1.0);
-        if (sourceView == nil) {
+        UIView *host = presenter.view;
+        popover.sourceView = host;
+        if (sourceView != nil && sourceView.window != nil && host.window != nil) {
+            CGRect cell = [sourceView convertRect:sourceView.bounds toView:host];
+            popover.sourceRect = CGRectMake(CGRectGetMidX(cell), CGRectGetMidY(cell), 1.0, 1.0);
+        }
+        else {
+            popover.sourceRect = CGRectMake(host.bounds.size.width / 2.0, host.bounds.size.height / 2.0, 1.0, 1.0);
             popover.permittedArrowDirections = 0;
         }
     }

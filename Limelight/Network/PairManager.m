@@ -14,6 +14,10 @@
 
 #include "Limelight.h"
 
+#if TARGET_OS_IOS
+#import "NineDKeyDefaults.h"
+#endif
+
 NSString* const PairManagerIncorrectPinError = @"Incorrect PIN";
 NSString* const PairManagerBusyError = @"Another pairing attempt is already in progress.";
 
@@ -22,14 +26,12 @@ NSString* const PairManagerBusyError = @"Another pairing attempt is already in p
 // While the launcher shows its QR it answers pending requests with exactly this name using
 // the QR's PIN, so a manual pairing must never use it (it would get the wrong PIN).
 static NSString* const NineDPairingDeviceName = @"9DMobile";
-// Used when the phone's name is empty or happens to be the reserved name above
-static NSString* const NineDFallbackDeviceName = @"iPhone";
-
-// Name for a manual pairing: the phone's name, never empty and never "9DMobile"
+// Name for a manual pairing: the phone's name, never empty and never "9DMobile" (then the
+// device type: "iPad" on an iPad, "iPhone" otherwise)
 static NSString* NineDManualDeviceName(NSString* name) {
     NSString* trimmed = [name stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (trimmed.length == 0 || [trimmed caseInsensitiveCompare:NineDPairingDeviceName] == NSOrderedSame) {
-        return NineDFallbackDeviceName;
+        return NineDIsPad() ? @"iPad" : @"iPhone";
     }
     return trimmed;
 }

@@ -81,6 +81,11 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     BOOL _nineDQuitting;
     // The stream is up (connectionStarted) and not ended: keys can reach the PC
     BOOL _nineDConnected;
+    // iPad "Fit": the window no longer has the shape the game was made for, so the video
+    // was switched from crop-to-fill to letterbox (switched back when the shape returns)
+    BOOL _nineDFitLetterboxed;
+    // The player used the fill key in this stream: no more automatic switching
+    BOOL _nineDFitManual;
 #endif
 }
 
@@ -275,8 +280,18 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     if ([NineDKeyOverlay isEnabled]) {
         _nineDOverlay = [[NineDKeyOverlay alloc] initWithFrame:self.view.bounds];
         _nineDOverlay.delegate = self;
-        // The Camera pad's cursor drift limit follows the game frame size
-        _nineDOverlay.hostFrameSize = CGSizeMake(self.streamConfig.width, self.streamConfig.height);
+        // The Camera pad's cursor drift limit follows the game frame size. "Fit" on a screen
+        // narrower than the stream (iPad 4:3): the launcher draws the game in a band of the
+        // screen's shape inside the stream (1440 of 1920 wide), so the band is the frame.
+        // Phones (screen at least as wide as 16:9) keep the stream size.
+        CGSize hostFrame = CGSizeMake(self.streamConfig.width, self.streamConfig.height);
+        if (!self.streamConfig.nineDWholeFrame && self.streamConfig.clientAspectMilli > 0) {
+            CGFloat bandWidth = round(hostFrame.height * self.streamConfig.clientAspectMilli / 1000.0);
+            if (bandWidth > 0 && bandWidth < hostFrame.width) {
+                hostFrame.width = bandWidth;
+            }
+        }
+        _nineDOverlay.hostFrameSize = hostFrame;
         // Client chooser guess: in trackpad mode the end of a touch is not a tap on a card
         _nineDOverlay.relativeTouchMode = !_settings.absoluteTouchMode;
         [self.view addSubview:_nineDOverlay];
@@ -311,14 +326,103 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     }
 #if TARGET_OS_IOS
     if (_nineDOverlay != nil) {
-        // Keep the 9D keys out of the notch and home indicator areas
-        CGRect keysFrame = UIEdgeInsetsInsetRect(bounds, self.view.safeAreaInsets);
+        // Keep the 9D keys out of the notch and home indicator areas (and on an iPad out
+        // of the window controls)
+        CGRect keysFrame = UIEdgeInsetsInsetRect(bounds, [self nineDKeysInsets]);
         if (!CGRectEqualToRect(_nineDOverlay.frame, keysFrame)) {
             _nineDOverlay.frame = keysFrame;
         }
     }
+    [self nineDCheckFitShape:bounds.size];
 #endif
 }
+
+#if TARGET_OS_IOS
+// 9D Mobile: insets of the area the 9D keys may use. The safe area, and on an iPad with
+// iPadOS 26 or later also the window controls (close / minimize / resize) in the top-left
+// corner of a window, which the safe area does not include: the Client key and the "Show
+// keys" pill sit in that corner. The corner-adapted layout region of iPadOS 26 is looked
+// up at run time (it does not exist on older systems), horizontal adaptation: the area
+// starts right of the controls when there are any, and is the safe area when there are none.
+- (UIEdgeInsets)nineDKeysInsets {
+    UIEdgeInsets insets = self.view.safeAreaInsets;
+    if ([UIDevice currentDevice].userInterfaceIdiom != UIUserInterfaceIdiomPad) {
+        return insets;
+    }
+    Class regionClass = NSClassFromString(@"UIViewLayoutRegion");
+    SEL regionSel = NSSelectorFromString(@"safeAreaLayoutRegionWithCornerAdaptation:");
+    SEL insetsSel = NSSelectorFromString(@"edgeInsetsForLayoutRegion:");
+    if (regionClass == Nil || ![regionClass respondsToSelector:regionSel] || ![self.view respondsToSelector:insetsSel]) {
+        return insets;
+    }
+    // +[UIViewLayoutRegion safeAreaLayoutRegionWithCornerAdaptation:
+    //   UIViewLayoutRegionAdaptivityAxisHorizontal (1)]
+    NSMethodSignature *regionSig = [regionClass methodSignatureForSelector:regionSel];
+    if (regionSig == nil || regionSig.numberOfArguments != 3 || strcmp(regionSig.methodReturnType, @encode(id)) != 0) {
+        return insets;
+    }
+    NSInvocation *regionCall = [NSInvocation invocationWithMethodSignature:regionSig];
+    regionCall.target = regionClass;
+    regionCall.selector = regionSel;
+    NSInteger axis = 1;
+    [regionCall setArgument:&axis atIndex:2];
+    [regionCall invoke];
+    __unsafe_unretained id regionResult = nil;
+    [regionCall getReturnValue:&regionResult];
+    id region = regionResult;
+    if (region == nil) {
+        return insets;
+    }
+    // -[UIView edgeInsetsForLayoutRegion:]
+    NSMethodSignature *insetsSig = [self.view methodSignatureForSelector:insetsSel];
+    if (insetsSig == nil || insetsSig.numberOfArguments != 3 || insetsSig.methodReturnLength != sizeof(UIEdgeInsets)) {
+        return insets;
+    }
+    NSInvocation *insetsCall = [NSInvocation invocationWithMethodSignature:insetsSig];
+    insetsCall.target = self.view;
+    insetsCall.selector = insetsSel;
+    [insetsCall setArgument:&region atIndex:2];
+    [insetsCall invoke];
+    UIEdgeInsets adapted = UIEdgeInsetsZero;
+    [insetsCall getReturnValue:&adapted];
+    // Never less than the safe area, never a silly value
+    CGSize size = self.view.bounds.size;
+    if (adapted.left >= 0 && adapted.top >= 0 && adapted.right >= 0 && adapted.bottom >= 0 &&
+        adapted.left + adapted.right < size.width / 2 && adapted.top + adapted.bottom < size.height / 2) {
+        insets.left = MAX(insets.left, adapted.left);
+        insets.top = MAX(insets.top, adapted.top);
+        insets.right = MAX(insets.right, adapted.right);
+        insets.bottom = MAX(insets.bottom, adapted.bottom);
+    }
+    return insets;
+}
+
+// 9D Mobile, iPad "Fit": the launcher made the game the window's shape when the stream
+// started (clientAspectMilli). If the window later takes another shape (a resizable iPad
+// window), crop-to-fill would cut off the game's edges: show the whole video with bars
+// instead, and fill again once the window has its old shape back. The fill key still
+// works and takes over.
+- (void)nineDCheckFitShape:(CGSize)size {
+    int aspectMilli = self.streamConfig.clientAspectMilli;
+    if ([UIDevice currentDevice].userInterfaceIdiom != UIUserInterfaceIdiomPad ||
+        self.streamConfig.nineDWholeFrame || aspectMilli <= 0 || _streamView == nil || _nineDFitManual ||
+        size.width <= 0 || size.height <= 0) {
+        return;
+    }
+    double shape = 1000.0 * size.width / size.height;
+    BOOL differs = fabs(shape - aspectMilli) > 0.03 * aspectMilli;
+    if (differs && !_nineDFitLetterboxed && [_streamView isFillVideo]) {
+        Log(LOG_I, @"9D fit: window shape %.0f instead of %d, showing the whole video", shape, aspectMilli);
+        _nineDFitLetterboxed = YES;
+        [_streamView setFillVideo:NO];
+    }
+    else if (!differs && _nineDFitLetterboxed) {
+        Log(LOG_I, @"9D fit: window shape back to %d, filling the screen again", aspectMilli);
+        _nineDFitLetterboxed = NO;
+        [_streamView setFillVideo:YES];
+    }
+}
+#endif
 
 - (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {
     return _streamView;
@@ -949,6 +1053,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 
     BOOL fill = ![_streamView isFillVideo];
     [_streamView setFillVideo:fill];
+    // The player's choice wins over the automatic letterbox for the window shape (iPad)
+    _nineDFitLetterboxed = NO;
+    _nineDFitManual = YES;
     [NineDMobile showToast:NineDText(fill ? @"nd_fill_on" : @"nd_fill_off")];
 }
 
