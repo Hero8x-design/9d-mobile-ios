@@ -71,6 +71,8 @@ static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
         @"nd_edit_done": @"Done",
         @"nd_edit_reset": @"Default",
         @"nd_edit_saved": @"Key positions saved",
+        // Once, when the new left column replaced keys the user had moved
+        @"nd_layout_left_moved": @"Left key column rearranged",
         @"toast_reset_9d_keys_success": @"9D keys reset to default",
 
         @"title_checkbox_show_9d_keys": @"Show 9D keys",
@@ -197,6 +199,8 @@ static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
         @"nd_edit_done": @"Xong",
         @"nd_edit_reset": @"Mặc định",
         @"nd_edit_saved": @"Đã lưu vị trí nút",
+        // Một lần, khi cột phím trái mới thay chỗ các nút người chơi đã kéo
+        @"nd_layout_left_moved": @"Đã xếp lại cột phím trái",
         @"toast_reset_9d_keys_success": @"Đã đặt lại nút 9D về mặc định",
 
         @"title_checkbox_show_9d_keys": @"Hiện nút phím 9D",
@@ -400,13 +404,13 @@ NSString *NineDText(NSString *key) {
     else {
         // Left column, top to bottom (user 14/12): Near, Far right above Close and Chat,
         // then the Camera pad. Starts under the top line (1..9%), 1-1.5% gaps, the pad
-        // ends at 78.5%. Near / Far (8%) are centered on the 10% keys.
-        CGFloat smallX = 1.0 + (10.0 - 8.0) / 2.0 / a;
-        [list addObject:[self keyWithId:NINED_ID_ZOOM_IN labelKey:@"nd_key_zoom_in" hint:@"Home" vk:NINED_VK_HOME kind:NineDKeyKindHold group:NINED_GROUP_ALWAYS xPct:smallX yPct:11 sPct:8]];
-        [list addObject:[self keyWithId:NINED_ID_ZOOM_OUT labelKey:@"nd_key_zoom_out" hint:@"End" vk:NINED_VK_END kind:NineDKeyKindHold group:NINED_GROUP_ALWAYS xPct:smallX yPct:20 sPct:8]];
-        [list addObject:[self keyWithId:NINED_ID_ESC labelKey:@"nd_key_esc" hint:@"Esc" vk:NINED_VK_ESCAPE kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:1 yPct:29 sPct:10]];
-        [list addObject:[self keyWithId:NINED_ID_CHAT labelKey:@"nd_key_chat" hint:@"Enter" vk:NINED_VK_RETURN kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:1 yPct:40.5 sPct:10]];
-        [list addObject:[self keyWithId:NINED_ID_CAMERA labelKey:@"nd_key_camera" hint:@"" vk:0 kind:NineDKeyKindCameraStick group:NINED_GROUP_ALWAYS xPct:1 yPct:52.5 sPct:26]];
+        // ends at 80%. Near / Far (9%, ~35 pt on a 20:9 phone) are centered on the 10% keys.
+        CGFloat smallX = 1.0 + (10.0 - 9.0) / 2.0 / a;
+        [list addObject:[self keyWithId:NINED_ID_ZOOM_IN labelKey:@"nd_key_zoom_in" hint:@"Home" vk:NINED_VK_HOME kind:NineDKeyKindHold group:NINED_GROUP_ALWAYS xPct:smallX yPct:11 sPct:9]];
+        [list addObject:[self keyWithId:NINED_ID_ZOOM_OUT labelKey:@"nd_key_zoom_out" hint:@"End" vk:NINED_VK_END kind:NineDKeyKindHold group:NINED_GROUP_ALWAYS xPct:smallX yPct:21 sPct:9]];
+        [list addObject:[self keyWithId:NINED_ID_ESC labelKey:@"nd_key_esc" hint:@"Esc" vk:NINED_VK_ESCAPE kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:1 yPct:31 sPct:10]];
+        [list addObject:[self keyWithId:NINED_ID_CHAT labelKey:@"nd_key_chat" hint:@"Enter" vk:NINED_VK_RETURN kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:1 yPct:42.5 sPct:10]];
+        [list addObject:[self keyWithId:NINED_ID_CAMERA labelKey:@"nd_key_camera" hint:@"" vk:0 kind:NineDKeyKindCameraStick group:NINED_GROUP_ALWAYS xPct:1 yPct:54 sPct:26]];
     }
     [list addObject:[self keyWithId:110 labelKey:@"nd_key_pickup" hint:@"Space" vk:NINED_VK_SPACE kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:88 yPct:72 sPct:16]];
     [list addObject:[self keyWithId:111 labelKey:@"nd_key_attack" hint:@"A" vk:0x41 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:80 yPct:82 sPct:13]];

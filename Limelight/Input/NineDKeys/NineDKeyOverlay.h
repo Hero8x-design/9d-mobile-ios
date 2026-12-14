@@ -75,7 +75,11 @@ FOUNDATION_EXPORT NSString *const NineDKeyLayoutSuiteName;
 // stream ends (tapping a card or Back closes the chooser), with the pill, when no tap
 // came for about as long as the launcher waits (60 s), when F24 is sent again while the
 // chooser is believed open, and when the stream ends or restarts.
+// In relative (trackpad) touch mode a finger on the stream first moves the cursor, so the
+// end of a touch says nothing: there only the pill and the 60 s bring the keys back.
 - (void)noteClientSwitchKeySent;
+// The stream uses relative (trackpad) touch input (settings: absolute touch off)
+@property (nonatomic) BOOL relativeTouchMode;
 // YES while the keys are hidden for the client chooser
 @property (nonatomic, readonly, getter=isHiddenForClientChooser) BOOL hiddenForClientChooser;
 

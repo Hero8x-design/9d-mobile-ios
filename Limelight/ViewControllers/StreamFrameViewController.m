@@ -277,6 +277,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         _nineDOverlay.delegate = self;
         // The Camera pad's cursor drift limit follows the game frame size
         _nineDOverlay.hostFrameSize = CGSizeMake(self.streamConfig.width, self.streamConfig.height);
+        // Client chooser guess: in trackpad mode the end of a touch is not a tap on a card
+        _nineDOverlay.relativeTouchMode = !_settings.absoluteTouchMode;
         [self.view addSubview:_nineDOverlay];
     }
 #endif

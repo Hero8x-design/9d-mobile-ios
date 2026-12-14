@@ -37,6 +37,10 @@
     BOOL nineDWholeFrame;
     // 9D Mobile: typed text above the on-screen keyboard (while it is open)
     NineDTypingBar* nineDTypingBar;
+    // 9D Mobile: a keyboard notification came since the text field was last opened, and
+    // the token of the pending "did a keyboard come up" check
+    BOOL nineDKeyboardSeen;
+    NSUInteger nineDKeyboardCheckToken;
 #endif
 
     // iOS 13.4 mouse support
@@ -68,6 +72,14 @@
     // 9D Mobile: no finger (or keyboard) of an earlier stream can still count
     [NineDMobile noteStreamTouchCount:0];
     [NineDMobile noteStreamKeyboardVisible:NO];
+    // Whether a keyboard really comes up when the text field opens (toggleKeyboard)
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    NSArray<NSNotificationName> *keyboardNotes = @[UIKeyboardWillShowNotification, UIKeyboardDidShowNotification,
+                                                   UIKeyboardWillChangeFrameNotification, UIKeyboardDidChangeFrameNotification];
+    for (NSNotificationName name in keyboardNotes) {
+        [center removeObserver:self name:name object:nil];
+        [center addObserver:self selector:@selector(nineDKeyboardNotification:) name:name object:nil];
+    }
 #endif
 
     TemporarySettings* settings = [[[DataManager alloc] init] getSettings];
@@ -469,19 +481,7 @@
         keyInputField.text = @"0";
 #if !TARGET_OS_TV
         // Prepare the toolbar above the keyboard for more options
-        UIToolbar *customToolbarView = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, self.bounds.size.width, 44)];
-
-        UIBarButtonItem *doneBarButton = [self createButtonWithImageNamed:@"DoneIcon.png" backgroundColor:[UIColor clearColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x00 isToggleable:NO];
-        UIBarButtonItem *windowsBarButton = [self createButtonWithImageNamed:@"WindowsIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x5B isToggleable:YES];
-        UIBarButtonItem *tabBarButton = [self createButtonWithImageNamed:@"TabIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x09 isToggleable:NO];
-        UIBarButtonItem *shiftBarButton = [self createButtonWithImageNamed:@"ShiftIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA0 isToggleable:YES];
-        UIBarButtonItem *escapeBarButton = [self createButtonWithImageNamed:@"EscapeIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x1B isToggleable:NO];
-        UIBarButtonItem *controlBarButton = [self createButtonWithImageNamed:@"ControlIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA2 isToggleable:YES];
-        UIBarButtonItem *altBarButton = [self createButtonWithImageNamed:@"AltIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA4 isToggleable:YES];
-        UIBarButtonItem *deleteBarButton = [self createButtonWithImageNamed:@"DeleteIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x2E isToggleable:NO];
-        UIBarButtonItem *flexibleSpace = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
-
-        [customToolbarView setItems:[NSArray arrayWithObjects:doneBarButton, windowsBarButton, escapeBarButton, tabBarButton, shiftBarButton, controlBarButton, altBarButton, deleteBarButton, flexibleSpace, nil]];
+        UIToolbar *customToolbarView = [self createKeyboardToolbar];
 #if TARGET_OS_IOS
         // 9D Mobile: a bar right above the keyboard shows what is typed (display only),
         // with the toolbar under it
@@ -493,15 +493,21 @@
 #endif
         [keyInputField addTarget:self action:@selector(onKeyboardPressed:) forControlEvents:UIControlEventEditingChanged];
 #if TARGET_OS_IOS
+        // Set before becomeFirstResponder: the keyboard notification may come during it
+        nineDKeyboardSeen = NO;
         if (![keyInputField becomeFirstResponder]) {
             // Nothing opened (no window yet, or the system refused): leave everything as
             // it was so the next tap tries again
-            Log(LOG_W, @"9D: the on-screen keyboard could not be opened");
+            Log(LOG_W, @"9D keyboard: could not be opened (field in a window %d, key window %d, stream view first responder %d, hardware keyboard %d)",
+                keyInputField.window != nil, keyInputField.window.isKeyWindow, self.isFirstResponder,
+                GCKeyboard.coalescedKeyboard != nil);
             keyInputField.inputAccessoryView = nil;
             nineDTypingBar = nil;
             isInputingText = false;
             return;
         }
+        // Make sure a keyboard really came up (see nineDCheckKeyboardShown:)
+        [self nineDScheduleKeyboardCheck:1];
 #else
         [keyInputField becomeFirstResponder];
 #endif
@@ -513,7 +519,76 @@
     }
 }
 
+#if !TARGET_OS_TV
+// The toolbar above the keyboard: Done, Win, Esc, Tab, Shift, Ctrl, Alt, Del
+- (UIToolbar *)createKeyboardToolbar {
+    UIToolbar *customToolbarView = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, self.bounds.size.width, 44)];
+
+    UIBarButtonItem *doneBarButton = [self createButtonWithImageNamed:@"DoneIcon.png" backgroundColor:[UIColor clearColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x00 isToggleable:NO];
+    UIBarButtonItem *windowsBarButton = [self createButtonWithImageNamed:@"WindowsIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x5B isToggleable:YES];
+    UIBarButtonItem *tabBarButton = [self createButtonWithImageNamed:@"TabIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x09 isToggleable:NO];
+    UIBarButtonItem *shiftBarButton = [self createButtonWithImageNamed:@"ShiftIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA0 isToggleable:YES];
+    UIBarButtonItem *escapeBarButton = [self createButtonWithImageNamed:@"EscapeIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x1B isToggleable:NO];
+    UIBarButtonItem *controlBarButton = [self createButtonWithImageNamed:@"ControlIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA2 isToggleable:YES];
+    UIBarButtonItem *altBarButton = [self createButtonWithImageNamed:@"AltIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA4 isToggleable:YES];
+    UIBarButtonItem *deleteBarButton = [self createButtonWithImageNamed:@"DeleteIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x2E isToggleable:NO];
+    UIBarButtonItem *flexibleSpace = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
+
+    [customToolbarView setItems:[NSArray arrayWithObjects:doneBarButton, windowsBarButton, escapeBarButton, tabBarButton, shiftBarButton, controlBarButton, altBarButton, deleteBarButton, flexibleSpace, nil]];
+    return customToolbarView;
+}
+#endif
+
 #if TARGET_OS_IOS
+// 9D Mobile: any keyboard show / frame notification means a keyboard (or, with a hardware
+// keyboard, the bar above it) is on its way
+- (void)nineDKeyboardNotification:(NSNotification *)note {
+    if (!nineDKeyboardSeen) {
+        CGRect frame = [note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+        Log(LOG_I, @"9D keyboard: %@ (frame %@)", note.name, NSStringFromCGRect(frame));
+    }
+    nineDKeyboardSeen = YES;
+}
+
+- (void)nineDScheduleKeyboardCheck:(NSInteger)attempt {
+    NSUInteger token = ++nineDKeyboardCheckToken;
+    __weak StreamView *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [weakSelf nineDCheckKeyboardShown:attempt token:token];
+    });
+}
+
+// 9D Mobile: the text field took the keys, but did a keyboard come up? (The user saw the
+// 9D keys go away and no keyboard.) Logs what it finds. No keyboard after the first wait:
+// try once more with the plain toolbar instead of the typing bar above the keyboard. Still
+// none: close the text field, so the 9D keys come back instead of an empty screen.
+- (void)nineDCheckKeyboardShown:(NSInteger)attempt token:(NSUInteger)token {
+    if (token != nineDKeyboardCheckToken || keyInputField == nil) {
+        return;
+    }
+    BOOL firstResponder = keyInputField.isFirstResponder;
+    BOOL hardwareKeyboard = GCKeyboard.coalescedKeyboard != nil;
+    Log(LOG_I, @"9D keyboard: check %ld: text field first responder %d, in a window %d, keyboard notification %d, hardware keyboard %d, typing bar %d",
+        (long)attempt, firstResponder, keyInputField.window != nil, nineDKeyboardSeen, hardwareKeyboard,
+        nineDTypingBar != nil);
+    if (!firstResponder || nineDKeyboardSeen || hardwareKeyboard) {
+        // Closed meanwhile, or the keyboard is up (with a hardware keyboard iOS shows only
+        // the bar above it: typing on that keyboard works)
+        return;
+    }
+    if (attempt == 1 && nineDTypingBar != nil) {
+        Log(LOG_W, @"9D keyboard: no keyboard came up, trying again without the typing bar");
+        nineDTypingBar = nil;
+        keyInputField.inputAccessoryView = [self createKeyboardToolbar];
+        [keyInputField reloadInputViews];
+        [self nineDScheduleKeyboardCheck:2];
+        return;
+    }
+    Log(LOG_W, @"9D keyboard: no keyboard came up, closing the text field so the 9D keys come back");
+    [keyInputField resignFirstResponder];
+    isInputingText = false;
+}
+
 // 9D Mobile: switch between crop-to-fill and the scaling mode from the settings
 - (void) setFillVideo:(BOOL)fill {
     if (nineDWholeFrame) {

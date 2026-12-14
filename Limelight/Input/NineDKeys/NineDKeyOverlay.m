@@ -57,10 +57,13 @@ static const double CAMERA_COUNTS_PER_POINT = 2.0;
 static const double CAMERA_SPEED_FACTOR[3] = {0.6, 1.0, 1.6};
 // Safe points where the cursor is parked before the right button goes down, as
 // fractions of the video: above the character, below the target / zone windows at the
-// top center, away from the bars, chat, minimap, party and buff windows. Two points
-// (about 19 px apart at 1920 wide) are used in turn, so two presses in a row are never
-// a double click (a right double click on another player opens the party menu).
-static const double CAMERA_PARK_X[2] = {0.50, 0.51};
+// top center, away from the bars, chat, minimap, party and buff windows. The point moves
+// left or right by CAMERA_PARK_LEAD with the swipe direction (see CAMERA_DRIFT_*). Two
+// points CAMERA_PARK_ALT_STEP apart (about 19 px at 1920 wide) are used in turn, so two
+// presses in a row are never a double click (a right double click on another player
+// opens the party menu); the second one is further from the middle, never nearer.
+static const double CAMERA_PARK_X = 0.50;
+static const double CAMERA_PARK_ALT_STEP = 0.01;
 // A little lower than a third of the height: the cursor may drift further up than down
 // before a repark (see CAMERA_DRIFT_*), and the target / zone windows are at the top
 static const double CAMERA_PARK_Y = 0.36;
@@ -72,11 +75,20 @@ static const NSTimeInterval CAMERA_PRESS_DELAY = 0.050;
 // Wait after releasing the right button before the cursor is moved, so the game
 // handles the release where the button was held
 static const NSTimeInterval CAMERA_RELEASE_DELAY = 0.040;
-// How far the cursor may drift from the safe point while the right button is down, in
-// counts on each axis, before it is parked again (release, park, press) so it can never
-// reach a game window. The camera keeps the rest of the movement and goes on after the
-// new press. Values for the smallest game frame (1024 x 768, CAMERA_DRIFT_REF_*); larger
-// frames allow proportionally more (hostFrameSize), up to CAMERA_DRIFT_MAX_SCALE_*.
+// How far the cursor may drift from the middle of the safe area while the right button is
+// down, in counts on each axis, before it is parked again (release, park, press) so it can
+// never reach a game window. The camera keeps the rest of the movement and goes on after
+// the new press. Horizontal: CAMERA_DRIFT_FRAC_X of the game frame width (hostFrameSize),
+// at least CAMERA_DRIFT_X (1024 wide frame), i.e. the cursor stays within about 30..70% of
+// the width. Vertical: CAMERA_DRIFT_Y for a 768 high frame, more on larger frames up to
+// CAMERA_DRIFT_MAX_SCALE_Y.
+//
+// Horizontal swipes go one way for long (turning around), so the park point is chosen by
+// the direction of the swipe: CAMERA_PARK_LEAD of the width against it (swipe right =
+// park at 40%), and the drift allowed that way grows by the same amount while the other
+// way shrinks by it. The cursor stays in the same 30..70% band, but a one-way swipe goes
+// about 1.5 times as far (1024 wide frame: ~307 counts instead of 200 in build 18; 1920
+// wide: ~576 instead of 200) before a repark.
 //
 // Windows moves the cursor by accelerated pixels ("Enhance pointer precision" applies to
 // the relative moves Sunshine sends) while the camera gets the exact counts, so a fast
@@ -87,24 +99,40 @@ static const NSTimeInterval CAMERA_RELEASE_DELAY = 0.040;
 // the cursor away: with an acceleration gain g, the cursor stays within
 // g * CAMERA_PATH_LIMIT * CAMERA_DRIFT_* pixels of the safe point in the worst case and
 // within g * CAMERA_DRIFT_* for an ordinary drag.
-// (Build 18 used the path length alone with 200 / 80: the small vertical wobble of every
-// horizontal swipe used the 80 up quickly, so the button was released and pressed again,
-// with the camera standing still ~100 ms each time, every 40-100 points of finger travel.
-// That was the main cause of the jerky camera.)
+//
+// Why build 18 was jerky: every repark stops the camera for ~90 ms (release, 40 ms, park,
+// 50 ms, press) and then the motion that waited came in one packet, a visible jump. Build
+// 18 had a single centred park point and 200 counts each way horizontally whatever the
+// frame size, i.e. a repark every 100 points of finger travel at Normal (~50 degrees, two
+// or three per 180 degree turn, more at Fast), and the vertical 80 counts (40 points of
+// vertical travel, also counted as path length) added more on diagonal swipes. On top of
+// that each touch event was sent as it came, so the camera moved in uneven steps.
+// Now: motion is sent once per display frame, caught up smoothly after a press, the
+// direction-aware park point and frame-sized limit make reparks rarer, and they never
+// happen just because the finger paused. A long one-way swipe still needs one now and
+// then: the game does not lock the cursor, so it cannot be avoided from the phone.
 static const int CAMERA_DRIFT_X = 200;
+static const double CAMERA_DRIFT_FRAC_X = 0.2;
 static const int CAMERA_DRIFT_Y = 80;
 static const double CAMERA_DRIFT_REF_WIDTH = 1024.0;
 static const double CAMERA_DRIFT_REF_HEIGHT = 768.0;
-// 1920 / 1024 would be 1.875: kept lower so the safe margin grows less than the frame
-static const double CAMERA_DRIFT_MAX_SCALE_X = 1.6;
 static const double CAMERA_DRIFT_MAX_SCALE_Y = 1.3;
 static const double CAMERA_DRIFT_BACK_CREDIT = 0.5;
 static const double CAMERA_PATH_LIMIT = 2.5;
+// Park point shift against the swipe direction, as a fraction of the frame width (and, in
+// counts, the same number of pixels: Windows moves the cursor about one pixel per count
+// for the small per-frame steps sent here)
+static const double CAMERA_PARK_LEAD = 0.10;
+// A swipe counts as going left / right (park point shifted) when its horizontal motion is
+// at least this many counts and at least this part of the vertical motion
+static const double CAMERA_PARK_DIR_MIN = 4.0;
+static const double CAMERA_PARK_DIR_RATIO = 0.25;
 // While the finger rests on the pad (no movement for CAMERA_PAUSE_TIME, nothing left to
-// send) and the cursor has used this part of a limit, it is parked again right then, so
-// the short stop of the camera falls in the pause instead of in the middle of a swipe
-static const double CAMERA_PAUSE_REPARK_PART = 0.6;
-static const NSTimeInterval CAMERA_PAUSE_TIME = 0.080;
+// send) and the cursor has used this part of a limit, it is parked again right then: the
+// next swipe would hit the limit at once anyway. Long pause and nearly used up only, so a
+// short stop to aim or a change of direction never costs a release / press.
+static const double CAMERA_PAUSE_REPARK_PART = 0.85;
+static const NSTimeInterval CAMERA_PAUSE_TIME = 0.300;
 // Motion is sent once per display frame (CADisplayLink, 60 / 120 Hz), through a light
 // low-pass: each frame sends 1 - exp(-dt / CAMERA_SMOOTH_TIME) of what the finger did and
 // has not been sent yet (~12 ms of extra delay), so uneven touch timing becomes even
@@ -119,9 +147,12 @@ static const double CAMERA_TAIL_COUNTS = 0.5;
 static const double CAMERA_CATCHUP_TIME = 0.050;
 static const NSTimeInterval CAMERA_CATCHUP_WINDOW = 0.300;
 
-// Client chooser (F24): two presses within this time count as one on the PC (the
-// launcher ignores the second, MOBILE-CLIENT-SWITCH.md), so the second is ignored here too
-static const NSTimeInterval SWITCH_KEY_DEBOUNCE = 0.45;
+// Client chooser (F24): the launcher ignores a second press within 400 ms
+// (MOBILE-CLIENT-SWITCH.md), so a second press this soon is ignored here too. Kept below
+// the launcher's 400 ms: a press the launcher does take is never missed here (that would
+// leave the keys hidden over the game); a press in between is counted here but not on
+// the PC, which at worst shows the keys while the chooser is still up.
+static const NSTimeInterval SWITCH_KEY_DEBOUNCE = 0.30;
 // The launcher closes its chooser after 60 s without a tap (each tap restarts the 60 s):
 // the keys come back a little after that if no tap came
 static const NSTimeInterval CHOOSER_AUTO_CLOSE = 62.0;
@@ -228,16 +259,18 @@ static void NineDCameraLetThrough(double *pending, double *carry, double alpha) 
 }
 
 // Counts of "want" that may be sent on one axis without passing the drift limit
-// (see CAMERA_DRIFT_*): toward the safe point everything back to it plus the limit on the
-// other side, away from it what is left of the limit; never more than the path cap allows
-static int NineDCameraAllowed(int want, double drift, double path, double limit) {
+// (see CAMERA_DRIFT_*). "limit" is the limit on the side "want" goes to (the two sides
+// differ when the park point was shifted for the swipe direction): toward the park point
+// everything back to it plus that limit, away from it what is left of that limit; never
+// more than the path cap ("pathCap" counts in all) allows
+static int NineDCameraAllowed(int want, double drift, double path, double limit, double pathCap) {
     if (want == 0) {
         return 0;
     }
     double size = fabs(drift);
     BOOL away = size < 1e-9 || ((want > 0) == (drift > 0));
     double room = away ? limit - size : size / CAMERA_DRIFT_BACK_CREDIT + limit;
-    room = MIN(room, limit * CAMERA_PATH_LIMIT - path);
+    room = MIN(room, pathCap - path);
     int most = (int)floor(MAX(0.0, room));
     return want > 0 ? MIN(want, most) : MAX(want, -most);
 }
@@ -260,6 +293,15 @@ static double NineDCameraDriftAfter(double drift, int sent) {
     // Past the safe point: the counts beyond it count in full on the other side
     double beyond = fabs(s) - size / CAMERA_DRIFT_BACK_CREDIT;
     return s > 0 ? beyond : -beyond;
+}
+
+// -1 / 0 / +1: whether this motion (counts) goes left / not clearly sideways / right
+// (see CAMERA_PARK_DIR_*)
+static int NineDCameraParkDirection(double x, double y) {
+    if (fabs(x) < CAMERA_PARK_DIR_MIN || fabs(x) < CAMERA_PARK_DIR_RATIO * fabs(y)) {
+        return 0;
+    }
+    return x > 0 ? 1 : -1;
 }
 
 // Display link target that does not keep the overlay alive (CADisplayLink retains its target)
@@ -302,6 +344,8 @@ static double NineDCameraDriftAfter(double drift, int sent) {
     BOOL _rebuilding;
     // Overlay size the current key views were built for (zero = none yet)
     CGSize _builtSize;
+    // The layout 2 move replaced hand-placed left column keys: say so once they show
+    BOOL _layoutNotePending;
 
     // Edit mode
     __weak NineDKeyView *_editTarget;
@@ -354,6 +398,15 @@ static double NineDCameraDriftAfter(double drift, int sent) {
     NSTimeInterval _camLastMoveTime;
     // Which of the two park points the next press uses
     NSUInteger _camParkIndex;
+    // Shift of the current park point for the swipe direction, in counts: > 0 = parked
+    // left of the middle (more room to the right), < 0 = parked right, 0 = middle
+    double _camLeadX;
+    // Direction (-1 / 0 / +1) the pending repark parks for
+    int _camReparkDir;
+    // This drag (logged when it ends): start uptime, reparks at a limit / in a pause
+    NSTimeInterval _camDragStartTime;
+    NSUInteger _camLimitReparks;
+    NSUInteger _camPauseReparks;
     // Bumped to cancel the pending park / press step and the pending cursor restore
     NSUInteger _camPhaseToken;
     NSUInteger _camRestoreToken;
@@ -509,18 +562,29 @@ static double NineDCameraDriftAfter(double drift, int sent) {
     }
     _builtSize = self.bounds.size;
 
+    // Where the keys were by default in the first layout (see legacyDefaultsWithAspect)
+    NSDictionary<NSNumber *, NSArray<NSNumber *> *> *legacy = [NineDKeyDefaults legacyDefaultsWithAspect:w / h];
+
     if ([_prefs integerForKey:PREF_LAYOUT_REV] < LAYOUT_REV) {
         // Layout 2 (user 14/12): Near / Far go right above Close / Chat. The left column
-        // takes its new default places once, wherever it was saved before.
+        // takes its new default places once, wherever it was saved before. If one of
+        // those keys had been moved by hand, a short note says why it moved.
         NSArray<NSNumber *> *moved = @[@(NINED_ID_ZOOM_IN), @(NINED_ID_ZOOM_OUT), @(NINED_ID_ESC),
                                        @(NINED_ID_CHAT), @(NINED_ID_CAMERA)];
+        BOOL handMoved = NO;
         for (NSNumber *keyId in moved) {
+            CGFloat ox = 0, oy = 0, os = 0;
+            if ([self loadPositionForId:keyId.integerValue x:&ox y:&oy size:&os] &&
+                !NineDIsLegacyDefault(legacy[keyId], ox, oy, os)) {
+                handMoved = YES;
+            }
             [_prefs removeObjectForKey:NineDPrefKeyForId(keyId.integerValue)];
         }
         [_prefs setInteger:LAYOUT_REV forKey:PREF_LAYOUT_REV];
+        if (handMoved) {
+            _layoutNotePending = YES;
+        }
     }
-    // Where the keys were by default in the first layout (see legacyDefaultsWithAspect)
-    NSDictionary<NSNumber *, NSArray<NSNumber *> *> *legacy = [NineDKeyDefaults legacyDefaultsWithAspect:w / h];
 
     for (NineDKeySpec *spec in [NineDKeyDefaults createWithAspect:w / h]) {
         NineDKeyView *view = [[NineDKeyView alloc] initWithOverlay:self spec:spec];
@@ -569,6 +633,16 @@ static double NineDCameraDriftAfter(double drift, int sent) {
     }
 
     [self applyVisibility];
+    [self showLayoutNoteIfPending];
+}
+
+// The one-time "left column rearranged" note, once the keys are on screen
+- (void)showLayoutNoteIfPending {
+    if (!_layoutNotePending || !_shown || _destroyed || _builtSize.width <= 0) {
+        return;
+    }
+    _layoutNotePending = NO;
+    [self showToast:NineDText(@"nd_layout_left_moved")];
 }
 
 - (void)removeKeyViews {
@@ -636,8 +710,10 @@ static double NineDCameraDriftAfter(double drift, int sent) {
     }
 }
 
-// Top-left corner of the key area (already out of the notch): the launcher keeps its
-// chooser inside 12..88% of the width and 13..87% of the height, so the pill covers nothing
+// Top-left corner of the key area (already out of the notch). The launcher's chooser
+// (MobileChooseLayoutGet) has only its centred title in the top band (13..19% of the
+// height); the cards start at 20% and 12% of the width. With crop-to-fill on a long
+// phone the pill can reach the left end of the title band, never a card or a button.
 - (void)layoutShowKeysPill {
     if (_showKeysPill == nil) {
         return;
@@ -771,6 +847,7 @@ static double NineDCameraDriftAfter(double drift, int sent) {
     // A new stream: the client chooser of an earlier one is gone
     [self resetClientChooser];
     [self applyVisibility];
+    [self showLayoutNoteIfPending];
 }
 
 - (void)hide {
@@ -1394,13 +1471,21 @@ static double NineDCameraDriftAfter(double drift, int sent) {
     return !_destroyed && _shown && !_keyboardOpen && !_chooserKeysHidden && !_editing;
 }
 
-// Drift limits in counts for the stream's game frame (see CAMERA_DRIFT_*)
+// Game frame width in PC pixels (the smallest frame when unknown)
+- (double)cameraFrameWidth {
+    return _hostFrameSize.width > 0 ? _hostFrameSize.width : CAMERA_DRIFT_REF_WIDTH;
+}
+
+// Drift limits in counts for the stream's game frame (see CAMERA_DRIFT_*), from the
+// middle of the safe area; the X limit is also the base of the path cap
 - (double)cameraDriftLimitX {
-    double scale = 1.0;
-    if (_hostFrameSize.width > 0) {
-        scale = MAX(1.0, MIN(CAMERA_DRIFT_MAX_SCALE_X, _hostFrameSize.width / CAMERA_DRIFT_REF_WIDTH));
-    }
-    return CAMERA_DRIFT_X * scale;
+    return MAX((double)CAMERA_DRIFT_X, CAMERA_DRIFT_FRAC_X * [self cameraFrameWidth]);
+}
+
+// Horizontal limit from the current park point toward the right (sign > 0) or the left
+- (double)cameraDriftLimitXToward:(int)sign {
+    double limit = [self cameraDriftLimitX];
+    return MAX(1.0, sign > 0 ? limit + _camLeadX : limit - _camLeadX);
 }
 
 - (double)cameraDriftLimitY {
@@ -1411,11 +1496,16 @@ static double NineDCameraDriftAfter(double drift, int sent) {
     return CAMERA_DRIFT_Y * scale;
 }
 
+// Share of the horizontal drift limit used on the side the cursor is on
+- (double)cameraDriftUsedX {
+    return fabs(_camDriftX) / [self cameraDriftLimitXToward:(_camDriftX >= 0 ? 1 : -1)];
+}
+
 // Largest share of a drift limit (or of a path cap) used since the right button went down
 - (double)cameraDriftUsed {
     double limitX = [self cameraDriftLimitX];
     double limitY = [self cameraDriftLimitY];
-    double drift = MAX(fabs(_camDriftX) / limitX, fabs(_camDriftY) / limitY);
+    double drift = MAX([self cameraDriftUsedX], fabs(_camDriftY) / limitY);
     double path = MAX(_camPathX / (limitX * CAMERA_PATH_LIMIT), _camPathY / (limitY * CAMERA_PATH_LIMIT));
     return MAX(drift, path);
 }
@@ -1472,6 +1562,9 @@ static double NineDCameraDriftAfter(double drift, int sent) {
     _camLastPoint = point;
     [self cameraClearMotion];
     _camLastMoveTime = [NSProcessInfo processInfo].systemUptime;
+    _camDragStartTime = _camLastMoveTime;
+    _camLimitReparks = 0;
+    _camPauseReparks = 0;
     // Read the setting once per drag (it is changed outside the stream)
     NSInteger speed = (NSInteger)[NineDMobile cameraSpeed];
     if (speed < 0 || speed > 2) {
@@ -1539,19 +1632,35 @@ static double NineDCameraDriftAfter(double drift, int sent) {
         [self cameraClearMotion];
         return;
     }
-    [self cameraParkAndPress];
+    // The first move past the slop tells which way the swipe goes
+    [self cameraParkAndPressToward:NineDCameraParkDirection(_camPendingX, _camPendingY)];
 }
 
 // Moves the cursor to the next safe point and presses the right button a little later
-// (never while a finger is on the stream: it waits in Suspended until the stream is free)
-- (void)cameraParkAndPress {
+// (never while a finger is on the stream: it waits in Suspended until the stream is free).
+// direction: -1 / +1 = the swipe goes left / right, so the point is shifted the other way
+// and the drift allowed that way grows (CAMERA_PARK_LEAD); 0 = the middle.
+- (void)cameraParkAndPressToward:(int)direction {
     if ([NineDMobile streamTouchCount] > 0) {
         [self cameraSuspend];
         return;
     }
     NSUInteger index = _camParkIndex % 2;
     _camParkIndex = (index + 1) % 2;
-    LiSendMousePositionEvent((short)lround(CAMERA_PARK_X[index] * CAMERA_PARK_REF),
+    double frameWidth = [self cameraFrameWidth];
+    double leadCounts = MIN(CAMERA_PARK_LEAD * frameWidth, 0.6 * [self cameraDriftLimitX]);
+    double parkX;
+    if (direction == 0) {
+        _camLeadX = 0;
+        parkX = CAMERA_PARK_X + CAMERA_PARK_ALT_STEP * (double)index;
+    }
+    else {
+        double sign = direction > 0 ? 1.0 : -1.0;
+        _camLeadX = sign * leadCounts;
+        // Swipe right: left of the middle (the second point a little further left)
+        parkX = CAMERA_PARK_X - sign * (leadCounts / frameWidth + CAMERA_PARK_ALT_STEP * (double)index);
+    }
+    LiSendMousePositionEvent((short)lround(parkX * CAMERA_PARK_REF),
                              (short)lround(CAMERA_PARK_Y * CAMERA_PARK_REF),
                              CAMERA_PARK_REF, CAMERA_PARK_REF);
     _camState = NineDCameraStateParking;
@@ -1622,17 +1731,29 @@ static double NineDCameraDriftAfter(double drift, int sent) {
     NineDCameraLetThrough(&_camPendingY, &_camCarryY, alpha);
 
     if (![self cameraSendCarry]) {
-        // The cursor went as far as allowed: park it again, the rest follows after
-        [self cameraRepark];
+        // The cursor went as far as allowed: park it again for the way the swipe goes
+        // (what was held back, or else the side the cursor drifted to), the rest follows
+        int direction = NineDCameraParkDirection(_camCarryX + _camPendingX, _camCarryY + _camPendingY);
+        if (direction == 0) {
+            direction = NineDCameraParkDirection(_camDriftX, _camDriftY);
+        }
+        _camLimitReparks++;
+        [self cameraReparkToward:direction];
         return;
     }
 
-    // The finger rests and a good part of a limit is used: park again now, while the
-    // camera is still anyway, rather than in the middle of the next swipe
+    // The finger has rested for a while and a limit is nearly used up: park again now,
+    // while the camera is still anyway, rather than right at the start of the next swipe
     if (uptime - _camLastMoveTime >= CAMERA_PAUSE_TIME &&
         fabs(_camPendingX) < CAMERA_TAIL_COUNTS && fabs(_camPendingY) < CAMERA_TAIL_COUNTS &&
         [self cameraDriftUsed] >= CAMERA_PAUSE_REPARK_PART) {
-        [self cameraRepark];
+        // Most likely the turn goes on the same way after the pause
+        int direction = 0;
+        if ([self cameraDriftUsedX] >= CAMERA_PAUSE_REPARK_PART) {
+            direction = _camDriftX > 0 ? 1 : -1;
+        }
+        _camPauseReparks++;
+        [self cameraReparkToward:direction];
     }
 }
 
@@ -1647,8 +1768,10 @@ static double NineDCameraDriftAfter(double drift, int sent) {
     // Whole counts only (toward zero); the fraction stays for the next frame
     int wantX = (int)_camCarryX;
     int wantY = (int)_camCarryY;
-    int sendX = NineDCameraAllowed(wantX, _camDriftX, _camPathX, limitX);
-    int sendY = NineDCameraAllowed(wantY, _camDriftY, _camPathY, limitY);
+    int sendX = NineDCameraAllowed(wantX, _camDriftX, _camPathX,
+                                   [self cameraDriftLimitXToward:(wantX > 0 ? 1 : -1)],
+                                   limitX * CAMERA_PATH_LIMIT);
+    int sendY = NineDCameraAllowed(wantY, _camDriftY, _camPathY, limitY, limitY * CAMERA_PATH_LIMIT);
     if (sendX != 0 || sendY != 0) {
         LiSendMouseMoveEvent((short)sendX, (short)sendY);
         _camCarryX -= sendX;
@@ -1661,8 +1784,10 @@ static double NineDCameraDriftAfter(double drift, int sent) {
     return sendX == wantX && sendY == wantY;
 }
 
-// Releases the right button, then (after CAMERA_RELEASE_DELAY) parks and presses again
-- (void)cameraRepark {
+// Releases the right button, then (after CAMERA_RELEASE_DELAY) parks for "direction"
+// (see cameraParkAndPressToward:) and presses again
+- (void)cameraReparkToward:(int)direction {
+    _camReparkDir = direction;
     // What was held back goes through the low-pass again after the new press
     _camPendingX += _camCarryX;
     _camPendingY += _camCarryY;
@@ -1687,7 +1812,7 @@ static double NineDCameraDriftAfter(double drift, int sent) {
         [self cameraReleaseNow];
         return;
     }
-    [self cameraParkAndPress];
+    [self cameraParkAndPressToward:_camReparkDir];
 }
 
 // Finger lifted or cancelled: sends the last bit of motion, lets go of the right button,
@@ -1703,6 +1828,15 @@ static double NineDCameraDriftAfter(double drift, int sent) {
         _camPendingY = 0;
         [self cameraSendCarry];
     }
+    if (state != NineDCameraStateIdle && state != NineDCameraStateArmed &&
+        (_camLimitReparks > 0 || _camPauseReparks > 0)) {
+        // To measure on a real phone how often a drag still stops for a repark
+        Log(LOG_I, @"9D camera: drag of %.1f s, %lu repark(s) at a limit, %lu in a pause",
+            [NSProcessInfo processInfo].systemUptime - _camDragStartTime,
+            (unsigned long)_camLimitReparks, (unsigned long)_camPauseReparks);
+    }
+    _camLimitReparks = 0;
+    _camPauseReparks = 0;
     _camState = NineDCameraStateIdle;
     _camPhaseToken++;
     [self cameraClearMotion];
@@ -1772,6 +1906,7 @@ static double NineDCameraDriftAfter(double drift, int sent) {
     _camDriftY = 0;
     _camPathX = 0;
     _camPathY = 0;
+    _camLeadX = 0;
 }
 
 #pragma mark - Camera pad and stream fingers
@@ -1800,9 +1935,11 @@ static double NineDCameraDriftAfter(double drift, int sent) {
             _chooserSawStreamTouch = YES;
             [self clientChooserRestartTimer];
         }
-        else if (_chooserSawStreamTouch) {
+        else if (_chooserSawStreamTouch && !self.relativeTouchMode) {
             // That tap ended: a card or Back closes the chooser, the keys come back (the
-            // click itself is sent by StreamView right after this)
+            // click itself is sent by StreamView right after this). Not in relative touch
+            // mode: there the first touches only move the cursor to a card (the pill and
+            // the 60 s bring the keys back).
             [self clientChooserClosed];
         }
     }
@@ -1858,7 +1995,7 @@ static double NineDCameraDriftAfter(double drift, int sent) {
     }
     // (Parks only if the stream is still free, else stays Suspended)
     [self cameraClearMotion];
-    [self cameraParkAndPress];
+    [self cameraParkAndPressToward:0];
 }
 
 #pragma mark - Release
