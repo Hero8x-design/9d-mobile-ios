@@ -20,6 +20,7 @@ NSString *const NineDOnlyGameKey = @"checkbox_9d_only_game";
 NSString *const NineDLastPcKey = @"9d_last_pc";
 NSString *const NineDCameraSpeedKey = @"list_9d_camera_speed";
 NSString *const NineDStreamTouchesChangedNotification = @"NineDStreamTouchesChanged";
+NSString *const NineDStreamKeyboardChangedNotification = @"NineDStreamKeyboardChanged";
 
 // The toast on screen (main thread only)
 static UILabel *sToastLabel;
@@ -30,6 +31,9 @@ static short sHostCursorX, sHostCursorY, sHostCursorRefWidth, sHostCursorRefHeig
 
 // Fingers on the stream right now (main thread only)
 static NSUInteger sStreamTouchCount;
+
+// The stream's on-screen keyboard is open (main thread only)
+static BOOL sStreamKeyboardVisible;
 
 @implementation NineDMobile
 
@@ -101,6 +105,20 @@ static NSUInteger sStreamTouchCount;
 
 + (NSUInteger)streamTouchCount {
     return sStreamTouchCount;
+}
+
++ (void)noteStreamKeyboardVisible:(BOOL)visible {
+    visible = visible ? YES : NO;
+    if (visible == sStreamKeyboardVisible) {
+        return;
+    }
+    sStreamKeyboardVisible = visible;
+    [[NSNotificationCenter defaultCenter] postNotificationName:NineDStreamKeyboardChangedNotification
+                                                        object:nil];
+}
+
++ (BOOL)streamKeyboardVisible {
+    return sStreamKeyboardVisible;
 }
 
 + (NSString *)lastPcUuid {

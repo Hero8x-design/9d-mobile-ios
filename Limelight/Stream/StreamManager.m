@@ -22,6 +22,7 @@
 #import "TemporaryApp.h"
 #import "NineDMobile.h"
 #import "NineDKeyDefaults.h"
+#import "NineDFrame.h"
 #endif
 
 #include <Limelight.h>
@@ -131,9 +132,10 @@ static NSString* NineDCheckStreamApp(HttpManager* hMan, StreamConfiguration* con
     // to identify and manage this client using its real persisted UID.
     [hMan setUseTrueUid:![serverState containsString:@"MJOLNIR"]];
 
-    // 9D Mobile: the screen aspect in gcmap is only for Sunshine
+    // 9D Mobile: the screen aspect (and the exact frame bit) in gcmap is only for Sunshine
     if ([serverState containsString:@"MJOLNIR"]) {
         _config.clientAspectMilli = 0;
+        _config.nineDExactFrame = NO;
     }
 
     if (![pairStatus isEqualToString:@"1"]) {
@@ -179,6 +181,13 @@ static NSString* NineDCheckStreamApp(HttpManager* hMan, StreamConfiguration* con
         if (![self launchApp:hMan receiveSessionUrl:&sessionUrl]) {
             return;
         }
+#if TARGET_OS_IOS
+        // 9D Mobile: the session runs with this frame from now on; resuming it later
+        // (no picker then) asks for the same frame
+        if (_config.nineDFrame != nil) {
+            [NineDFrame setSessionFrame:_config.nineDFrame forPc:_config.nineDPcUuid appId:_config.appID];
+        }
+#endif
     }
     
     // Populate RTSP session URL from launch/resume response

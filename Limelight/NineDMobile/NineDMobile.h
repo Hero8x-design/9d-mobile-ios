@@ -15,6 +15,8 @@ FOUNDATION_EXPORT NSString *const NineDAppName;
 
 // Standard NSUserDefaults keys (same names as the Android preferences)
 FOUNDATION_EXPORT NSString *const NineDAutoStartKey;
+// No longer read (the game frame picker replaced "Fill the phone screen" and "Automatic
+// resolution", see NineDFrame.h); kept so the names stay reserved
 FOUNDATION_EXPORT NSString *const NineDFillScreenKey;
 FOUNDATION_EXPORT NSString *const NineDAutoResolutionKey;
 // 9D Mobile: no longer read, the app grid always shows only the 9D game (kept so
@@ -26,6 +28,9 @@ FOUNDATION_EXPORT NSString *const NineDCameraSpeedKey;
 // Posted (main thread, no object) when the number of fingers on the stream changes;
 // read it with +streamTouchCount
 FOUNDATION_EXPORT NSString *const NineDStreamTouchesChangedNotification;
+// Posted (main thread, no object) when the stream's on-screen keyboard opens or closes;
+// read it with +streamKeyboardVisible
+FOUNDATION_EXPORT NSString *const NineDStreamKeyboardChangedNotification;
 
 // Camera pad drag speeds, in the order of the settings row
 typedef NS_ENUM(NSInteger, NineDCameraSpeed) {
@@ -59,6 +64,12 @@ typedef NS_ENUM(NSInteger, NineDCameraSpeed) {
 // Main thread only.
 + (void)noteStreamTouchCount:(NSUInteger)count;
 + (NSUInteger)streamTouchCount;
+
+// The stream's on-screen keyboard is open (StreamView sets it when its text field starts
+// and ends editing; every change posts NineDStreamKeyboardChangedNotification at once on
+// the main thread). The 9D keys hide while it is open. Main thread only.
++ (void)noteStreamKeyboardVisible:(BOOL)visible;
++ (BOOL)streamKeyboardVisible;
 
 // uuid of the PC the 9D game was last started on, or nil
 + (NSString *)lastPcUuid;

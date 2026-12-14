@@ -19,9 +19,9 @@ Từ bản 1.2.0, tên app hiện trên điện thoại là **9D Remote** (mã n
 | Ghép bằng mã QR (`ninedm://pair?...` hoặc `9dm://pair?...`) | nút **Quét QR** ở màn danh sách PC (nhận cả 2 kiểu). App Camera chỉ mở được app với `ninedm://` (Apple bắt tên scheme bắt đầu bằng chữ cái). Khi ghép bằng QR/link app xưng tên "9DMobile" (launcher tự trả lời tên này) |
 | Chạm để click | mặc định chạm đúng chỗ ngón tay (chạm tuyệt đối), tắt tay cầm ảo; đổi lại được trong Cài đặt |
 | Vào thẳng game | mở app từ biểu tượng → tự vào Cửu Long Tranh Bá trên PC quen |
-| Phủ kín màn | cắt viền cho đầy màn (kể cả tai thỏ), nút ⛶ bật/tắt ngay khi chơi |
-| Tự chọn độ phân giải | 1080p nếu màn ≥ 1920 điểm ảnh, không thì 720p, 60 FPS |
-| Nút Kết thúc / vuốt từ mép trái | hỏi: Thoát game (đóng trên PC) / Tạm rời / Huỷ |
+| Chọn khung game trước mỗi lần mở game | theo `9D-build\tools\launcher\MOBILE-FRAME.md`: **Vừa màn điện thoại** (như cũ: 1080p nếu màn ≥ 1920 điểm ảnh, không thì 720p, 60 FPS, cắt viền cho đầy màn, nút ⛶ bật/tắt) hoặc khung đúng 1024×768 … 1920×1080 (stream đúng cỡ đó, gcmap bit 31, hình hiện trọn, có viền đen, không cắt). Nhớ lựa chọn cuối cho từng PC (dấu ✓). Vào lại game đang chạy thì không hỏi, dùng khung đã mở; không biết khung thì stream 16:9 hiện trọn |
+| Bảng chữ trên bàn phím | mở bàn phím thì ẩn nút 9D (cả Camera), hiện dải chữ đã gõ ngay trên bàn phím; Enter / đóng bàn phím là xoá. Chỉ để xem, phím vẫn gửi như cũ |
+| Nút Kết thúc / vuốt từ mép trái | menu "9D Remote": Thoát game (đóng trên PC) / Tạm rời / Đổi / mở thêm client (F24, chỉ khi đã kết nối) / Huỷ |
 
 Các công tắc nằm cuối trang **Cài đặt** (bánh răng).
 
@@ -163,9 +163,15 @@ Since 1.2.0 the app is shown on the phone as **9D Remote** (source, bundle id an
   names itself "9DMobile" (the launcher answers that name by itself).
 - Touch: by default a tap clicks where the finger is (absolute touch) and the on-screen gamepad is off; both can be changed in Settings.
 - Auto start: opening the app from its icon starts Cửu Long Tranh Bá on the usual PC.
-- Fill screen (crop to fill, also under the notch), toggled live with the ⛶ key.
-- Automatic resolution: 1080p when the screen has ≥ 1920 pixels on its long side, else 720p, 60 FPS.
-- Exit key / left-edge swipe: Quit game (close it on the PC) / Leave for now / Cancel.
+- Game frame chosen before every fresh launch (`9D-build\tools\launcher\MOBILE-FRAME.md`): **Fit the phone screen** (as before:
+  1080p when the screen has ≥ 1920 pixels on its long side, else 720p, 60 FPS, cropped to fill, ⛶ key toggles) or an exact
+  frame 1024×768 … 1920×1080 (stream of exactly that size, gcmap bit 31, shown whole with black bars, never cropped).
+  The last choice per PC is remembered (✓). Resuming a running session does not ask: it reuses the launch frame, or a
+  16:9 stream shown whole when the frame is unknown.
+- Typing bar: while the on-screen keyboard is open the 9D keys (Camera pad too) are hidden and a bar right above the
+  keyboard shows what was typed; cleared on Enter or when the keyboard closes. Display only: keys are sent as before.
+- Exit key / left-edge swipe: "9D Remote" menu: Quit game (close it on the PC) / Leave for now / Switch / open client
+  (F24, only once connected) / Cancel.
 
 The switches are at the bottom of **Settings** (gear button).
 

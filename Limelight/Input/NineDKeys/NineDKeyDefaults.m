@@ -80,7 +80,7 @@ static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
         @"nd_camera_speed_normal": @"Normal",
         @"nd_camera_speed_fast": @"Fast",
 
-        @"nd_quit_title": @"Leave the game?",
+        @"nd_menu_title": @"9D Remote",
         @"nd_quit_switch": @"Switch / open client",
         @"nd_quit_game": @"Quit game (close it on the PC)",
         @"nd_quit_leave": @"Leave for now (keep it running)",
@@ -91,12 +91,20 @@ static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
 
         // Play straight into the game
         @"title_checkbox_9d_auto_start": @"Open the game directly",
-        @"title_checkbox_9d_fill_screen": @"Fill the phone screen",
-        @"title_checkbox_9d_auto_resolution": @"Automatic resolution (1080p/720p, 60 FPS)",
         @"nd_auto_start_not_found": @"Cửu Long Tranh Bá was not found on the PC. Press \"Play on phone\" in the 9D launcher on the PC",
         @"nd_auto_start_other_running": @"Another app is running on the PC. Tap Cửu Long Tranh Bá to close it and start the game",
         @"nd_fill_on": @"Fill screen: on",
         @"nd_fill_off": @"Fill screen: off",
+        @"nd_fill_locked": @"The game frame is always shown whole, never cut off. Choose another frame when you open the game.",
+
+        // Game frame, chosen before each launch (9D-build\tools\launcher\MOBILE-FRAME.md)
+        @"frame_title": @"Choose the game frame",
+        @"frame_explain": @"The phone shows the PC game's whole frame, nothing cut off. A frame with a different shape than your phone gets black bars. The PC screen switches to the frame while you play and goes back when you quit.",
+        @"frame_fit_detail": @"Fit the phone screen: full screen, no bars (game frame in your phone's shape).",
+        @"frame_fit": @"Fit the phone screen",
+
+        // Text bar above the on-screen keyboard
+        @"nd_typing_hint": @"What you type shows here",
 
         // QR pairing
         @"qr_scan_button": @"Scan QR",
@@ -194,7 +202,7 @@ static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
         @"nd_camera_speed_normal": @"Vừa",
         @"nd_camera_speed_fast": @"Nhanh",
 
-        @"nd_quit_title": @"Rời game?",
+        @"nd_menu_title": @"9D Remote",
         @"nd_quit_switch": @"Đổi / mở thêm client",
         @"nd_quit_game": @"Thoát game (đóng trên PC)",
         @"nd_quit_leave": @"Tạm rời (giữ game chạy)",
@@ -205,12 +213,20 @@ static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
 
         // Vào thẳng game
         @"title_checkbox_9d_auto_start": @"Vào thẳng game",
-        @"title_checkbox_9d_fill_screen": @"Phủ kín màn điện thoại",
-        @"title_checkbox_9d_auto_resolution": @"Tự chọn độ phân giải (1080p/720p, 60 FPS)",
         @"nd_auto_start_not_found": @"Không thấy Cửu Long Tranh Bá trên PC, hãy bấm \"Chơi trên điện thoại\" trên launcher 9D ở PC",
         @"nd_auto_start_other_running": @"PC đang chạy ứng dụng khác, chạm vào Cửu Long Tranh Bá để đóng nó và vào game",
         @"nd_fill_on": @"Đã bật phủ kín màn",
         @"nd_fill_off": @"Đã tắt phủ kín màn",
+        @"nd_fill_locked": @"Khung game luôn hiện trọn, không cắt mất phần nào. Muốn khung khác thì chọn lúc mở game.",
+
+        // Khung game, chọn trước mỗi lần mở game (9D-build\tools\launcher\MOBILE-FRAME.md)
+        @"frame_title": @"Chọn khung game",
+        @"frame_explain": @"Điện thoại hiện trọn khung game trên PC, không cắt mất phần nào. Khung khác tỉ lệ màn điện thoại sẽ có viền đen. Màn hình PC đổi theo khung khi chơi và trở lại như cũ khi thoát game.",
+        @"frame_fit_detail": @"Vừa màn điện thoại: đầy màn, không viền (khung game theo tỉ lệ điện thoại).",
+        @"frame_fit": @"Vừa màn điện thoại",
+
+        // Dải chữ phía trên bàn phím ảo
+        @"nd_typing_hint": @"Chữ bạn gõ hiện ở đây",
 
         // Ghép bằng mã QR
         @"qr_scan_button": @"Quét QR",

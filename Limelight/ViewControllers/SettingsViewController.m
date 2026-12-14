@@ -39,8 +39,6 @@ enum {
     // 9D Mobile settings (No / Yes)
     UISegmentedControl *_nineDKeysSelector;
     UISegmentedControl *_nineDAutoStartSelector;
-    UISegmentedControl *_nineDFillSelector;
-    UISegmentedControl *_nineDAutoResolutionSelector;
     // Slow / Normal / Fast
     UISegmentedControl *_nineDCameraSpeedSelector;
 #endif
@@ -378,10 +376,8 @@ static const int bitrateTable[] = {
                                                  on:[NineDKeyOverlay isEnabled]];
     _nineDAutoStartSelector = [self addNineDRowWithTitle:NineDText(@"title_checkbox_9d_auto_start")
                                                       on:[NineDMobile boolSetting:NineDAutoStartKey]];
-    _nineDFillSelector = [self addNineDRowWithTitle:NineDText(@"title_checkbox_9d_fill_screen")
-                                                 on:[NineDMobile boolSetting:NineDFillScreenKey]];
-    _nineDAutoResolutionSelector = [self addNineDRowWithTitle:NineDText(@"title_checkbox_9d_auto_resolution")
-                                                           on:[NineDMobile boolSetting:NineDAutoResolutionKey]];
+    // 9D Mobile: no "Fill the phone screen" / "Automatic resolution" switches any more: the game
+    // frame is chosen before each launch (NineDFrame); "Fit the phone screen" = both on
     // Camera pad drag speed: Slow / Normal / Fast (segment index = NineDCameraSpeed value)
     _nineDCameraSpeedSelector = [self addNineDRowWithTitle:NineDText(@"title_9d_camera_speed")
                                                      items:@[NineDText(@"nd_camera_speed_slow"),
@@ -754,12 +750,6 @@ static const int bitrateTable[] = {
     }
     if (_nineDAutoStartSelector != nil) {
         [NineDMobile setBoolSetting:NineDAutoStartKey value:[_nineDAutoStartSelector selectedSegmentIndex] == 1];
-    }
-    if (_nineDFillSelector != nil) {
-        [NineDMobile setBoolSetting:NineDFillScreenKey value:[_nineDFillSelector selectedSegmentIndex] == 1];
-    }
-    if (_nineDAutoResolutionSelector != nil) {
-        [NineDMobile setBoolSetting:NineDAutoResolutionKey value:[_nineDAutoResolutionSelector selectedSegmentIndex] == 1];
     }
     if (_nineDCameraSpeedSelector != nil && [_nineDCameraSpeedSelector selectedSegmentIndex] >= 0) {
         [NineDMobile setCameraSpeed:(NineDCameraSpeed)[_nineDCameraSpeedSelector selectedSegmentIndex]];

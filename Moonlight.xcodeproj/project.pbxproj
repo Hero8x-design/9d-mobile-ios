@@ -37,6 +37,8 @@
 		9D9D0002000000000000B002 /* NineDMobile.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0002000000000000A002 /* NineDMobile.m */; };
 		9D9D0002000000000000B004 /* NineDQrPayload.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0002000000000000A004 /* NineDQrPayload.m */; };
 		9D9D0002000000000000B006 /* NineDQrScannerViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0002000000000000A006 /* NineDQrScannerViewController.m */; };
+		9D9D0003000000000000B002 /* NineDFrame.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0003000000000000A002 /* NineDFrame.m */; };
+		9D9D0004000000000000B002 /* NineDTypingBar.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0004000000000000A002 /* NineDTypingBar.m */; };
 		9890CF6B203B7EE1006C4B06 /* libxml2.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 9890CF6A203B7EE1006C4B06 /* libxml2.tbd */; };
 		9897B6A1221260EF00966419 /* Controller.m in Sources */ = {isa = PBXBuildFile; fileRef = 9897B6A0221260EF00966419 /* Controller.m */; };
 		9897B6A62212732C00966419 /* Controller.m in Sources */ = {isa = PBXBuildFile; fileRef = 9897B6A0221260EF00966419 /* Controller.m */; };
@@ -250,6 +252,10 @@
 		9D9D0002000000000000A005 /* NineDQrScannerViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NineDQrScannerViewController.h; sourceTree = "<group>"; };
 		9D9D0002000000000000A006 /* NineDQrScannerViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDQrScannerViewController.m; sourceTree = "<group>"; };
 		9D9D0002000000000000A007 /* vi */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = vi; path = vi.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		9D9D0003000000000000A001 /* NineDFrame.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NineDFrame.h; sourceTree = "<group>"; };
+		9D9D0003000000000000A002 /* NineDFrame.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDFrame.m; sourceTree = "<group>"; };
+		9D9D0004000000000000A001 /* NineDTypingBar.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NineDTypingBar.h; sourceTree = "<group>"; };
+		9D9D0004000000000000A002 /* NineDTypingBar.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDTypingBar.m; sourceTree = "<group>"; };
 		9890CF6A203B7EE1006C4B06 /* libxml2.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libxml2.tbd; path = usr/lib/libxml2.tbd; sourceTree = SDKROOT; };
 		A10000202F00000100000001 /* libexpat.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libexpat.a; sourceTree = "<group>"; };
 		A10000232F00000100000001 /* expat.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = expat.h; sourceTree = "<group>"; };
@@ -578,6 +584,8 @@
 				9D9D0002000000000000A004 /* NineDQrPayload.m */,
 				9D9D0002000000000000A005 /* NineDQrScannerViewController.h */,
 				9D9D0002000000000000A006 /* NineDQrScannerViewController.m */,
+				9D9D0003000000000000A001 /* NineDFrame.h */,
+				9D9D0003000000000000A002 /* NineDFrame.m */,
 			);
 			path = NineDMobile;
 			sourceTree = "<group>";
@@ -593,6 +601,8 @@
 				9D9D0001000000000000A006 /* NineDKeyView.m */,
 				9D9D0001000000000000A007 /* NineDKeyOverlay.h */,
 				9D9D0001000000000000A008 /* NineDKeyOverlay.m */,
+				9D9D0004000000000000A001 /* NineDTypingBar.h */,
+				9D9D0004000000000000A002 /* NineDTypingBar.m */,
 			);
 			path = NineDKeys;
 			sourceTree = "<group>";
@@ -1044,6 +1054,8 @@
 				9D9D0002000000000000B002 /* NineDMobile.m in Sources */,
 				9D9D0002000000000000B004 /* NineDQrPayload.m in Sources */,
 				9D9D0002000000000000B006 /* NineDQrScannerViewController.m in Sources */,
+				9D9D0003000000000000B002 /* NineDFrame.m in Sources */,
+				9D9D0004000000000000B002 /* NineDTypingBar.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

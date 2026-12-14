@@ -180,6 +180,8 @@ static int NineDVkForModifier(uint8_t modBit) {
     UIImpactFeedbackGenerator *_haptic;
 
     BOOL _shown;
+    // The stream's on-screen keyboard is open: keys hidden (with nothing held) until it closes
+    BOOL _keyboardOpen;
     BOOL _menuOpen;
     BOOL _destroyed;
     BOOL _rebuilding;
@@ -280,6 +282,13 @@ static int NineDVkForModifier(uint8_t modBit) {
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(streamTouchesChanged:)
                                                      name:NineDStreamTouchesChangedNotification
+                                                   object:nil];
+
+        // The stream's on-screen keyboard opens / closes (posted by StreamView)
+        _keyboardOpen = [NineDMobile streamKeyboardVisible];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(streamKeyboardChanged:)
+                                                     name:NineDStreamKeyboardChangedNotification
                                                    object:nil];
     }
     return self;
@@ -412,13 +421,39 @@ static int NineDVkForModifier(uint8_t modBit) {
 }
 
 - (void)applyVisibility {
+    // Out of the way while the on-screen keyboard is open
+    BOOL on = _shown && !_keyboardOpen;
     for (NineDKeyView *view in _views) {
         // Menu keys are forced visible while editing so they can be placed
-        BOOL visible = _shown && (view.spec.group == NINED_GROUP_ALWAYS || _menuOpen || _editing);
+        BOOL visible = on && (view.spec.group == NINED_GROUP_ALWAYS || _menuOpen || _editing);
         view.hidden = !visible;
     }
-    _editBar.hidden = !(_shown && _editing);
-    self.hidden = !_shown;
+    _editBar.hidden = !(on && _editing);
+    self.hidden = !on;
+}
+
+// The stream's on-screen keyboard opened (keys hide, everything held is let go first:
+// keys, latched Ctrl / Alt, the camera pad's right button) or closed (keys come back)
+- (void)streamKeyboardChanged:(NSNotification *)note {
+    if (_destroyed) {
+        return;
+    }
+    BOOL open = [NineDMobile streamKeyboardVisible];
+    if (open == _keyboardOpen) {
+        return;
+    }
+    if (open) {
+        [self releaseAll];
+        if (_editing) {
+            // Keep what was moved so far, like leaving the stream does
+            [self savePositions];
+            _editing = NO;
+            _editTarget = nil;
+            [self setNeedsDisplayForAllKeys];
+        }
+    }
+    _keyboardOpen = open;
+    [self applyVisibility];
 }
 
 - (void)setNeedsDisplayForAllKeys {
@@ -1038,9 +1073,9 @@ static int NineDVkForModifier(uint8_t modBit) {
 
 #pragma mark - Camera pad
 
-// The pad only sends while the keys are on screen and not being edited
+// The pad only sends while the keys are on screen (not under the keyboard) and not being edited
 - (BOOL)cameraInputAllowed {
-    return !_destroyed && _shown && !_editing;
+    return !_destroyed && _shown && !_keyboardOpen && !_editing;
 }
 
 - (void)cameraPadBegan:(NineDKeyView *)view point:(CGPoint)point {

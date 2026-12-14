@@ -39,6 +39,7 @@
 #import "NineDMobile.h"
 #import "NineDQrPayload.h"
 #import "NineDQrScannerViewController.h"
+#import "NineDFrame.h"
 
 // 9D Mobile: QR pairing gives up after this long (like the Android app)
 static const NSTimeInterval NINED_QR_PAIR_TIMEOUT_SEC = 150;
@@ -53,6 +54,10 @@ static BOOL sNineDAutoChainDone;
 @interface MainFrameViewController ()
 - (BOOL) nineDHostHasGame:(TemporaryHost*)host;
 - (void) nineDShowLockMessage:(NSString*)message;
+// Game frame (9D-build\tools\launcher\MOBILE-FRAME.md): a fresh launch asks for the frame
+// first, a running session is resumed with the frame it was launched with
+- (void) nineDLaunchApp:(TemporaryApp*)app view:(UIView*)view;
+- (void) nineDResumeApp:(TemporaryApp*)app;
 @end
 #endif
 
@@ -96,6 +101,8 @@ static BOOL sNineDAutoChainDone;
     NSUInteger _nineDAutoGeneration; // invalidates old auto start timeouts
     NSTimer* _nineDAutoPickTimer;
     int _nineDAutoPickTicks;
+    // 9D Mobile: the "Choose the game frame" sheet while it is up
+    __weak UIAlertController* _nineDFramePicker;
 #endif
 }
 static NSMutableSet* hostList;
@@ -864,8 +871,16 @@ static NSMutableSet* hostList;
 #endif
 }
 
-// Returns NO (and starts nothing) when the app may not be streamed
+// Returns NO (and starts nothing) when the app may not be streamed.
+// 9D Mobile: on iOS this is a stream whose game frame is unknown (see nineDFrame below).
 - (BOOL) prepareToStreamApp:(TemporaryApp *)app {
+    return [self prepareToStreamApp:app nineDFrame:nil];
+}
+
+// 9D Mobile: nineDFrame = NineDFrameFit ("Fit the phone screen"), "WxH" (exact game frame),
+// or nil when resuming a session whose frame is unknown (16:9 shown whole, never cropped).
+// Ignored outside iOS.
+- (BOOL) prepareToStreamApp:(TemporaryApp *)app nineDFrame:(NSString *)nineDFrame {
 #if TARGET_OS_IOS
     // 9D Mobile: single choke point of the 9D-only lock in the UI (tap, long press menu,
     // quit and start, auto start). StreamManager checks the PC's fresh app list again.
@@ -922,32 +937,59 @@ static NSMutableSet* hostList;
     _streamConfig.bitRate = [streamSettings.bitrate intValue];
 
 #if TARGET_OS_IOS
-    // 9D Mobile: 1080p on phones whose screen has at least 1920 pixels on its long
-    // side, 720p otherwise, at up to 60 FPS with Moonlight's default bitrate
-    if ([NineDMobile boolSetting:NineDAutoResolutionKey]) {
-        CGSize nativeSize = screen.nativeBounds.size;
-        BOOL fullHd = MAX(nativeSize.width, nativeSize.height) >= 1920;
-        int fps = (int)MIN((NSInteger)60, screen.maximumFramesPerSecond);
-        if (fps <= 0) {
-            fps = 60;
-        }
-        _streamConfig.width = fullHd ? 1920 : 1280;
-        _streamConfig.height = fullHd ? 1080 : 720;
-        _streamConfig.frameRate = fps;
-        // Same table as SettingsViewController updateBitrate: 10 (1080p) or 5 (720p) per 30 FPS
-        _streamConfig.bitRate = (int)lround((fullHd ? 10.0 : 5.0) * fps / 30.0) * 1000;
-        Log(LOG_I, @"9D automatic resolution: %dx%d %d FPS %d kbps",
+    // 9D Mobile: the game frame (MOBILE-FRAME.md) decides the stream size. Up to 60 FPS
+    // (not more than the screen shows) in every frame.
+    int nineDFps = (int)MIN((NSInteger)60, screen.maximumFramesPerSecond);
+    if (nineDFps <= 0) {
+        nineDFps = 60;
+    }
+    int frameWidth = 0;
+    int frameHeight = 0;
+    BOOL exactFrame = [NineDFrame parseFrame:nineDFrame width:&frameWidth height:&frameHeight];
+    _streamConfig.nineDFrame = [NineDFrame isValidFrame:nineDFrame] ? nineDFrame : nil;
+    _streamConfig.nineDPcUuid = app.host.uuid;
+    _streamConfig.nineDExactFrame = exactFrame;
+    // Exact frame, or the frame of a resumed session is unknown: the whole video, never cropped
+    _streamConfig.nineDWholeFrame = exactFrame || _streamConfig.nineDFrame == nil;
+
+    if (exactFrame) {
+        // The stream is exactly the game frame; the 9D launcher switches the PC screen to it
+        // and the phone shows it at its own shape (gcmap bit 31, see HttpManager)
+        _streamConfig.width = frameWidth;
+        _streamConfig.height = frameHeight;
+        _streamConfig.frameRate = nineDFps;
+        // 10 Mbps per 30 FPS at 1080p, scaled by the pixel count, at least the 720p rate (5 per 30 FPS)
+        double kbps = 10000.0 * nineDFps / 30.0 * ((double)frameWidth * frameHeight) / (1920.0 * 1080.0);
+        double minKbps = 5000.0 * nineDFps / 30.0;
+        _streamConfig.bitRate = (int)lround(MAX(kbps, minKbps));
+        _streamConfig.clientAspectMilli = (int)lround(1000.0 * frameWidth / frameHeight);
+        Log(LOG_I, @"9D exact game frame: %dx%d %d FPS %d kbps",
             _streamConfig.width, _streamConfig.height, _streamConfig.frameRate, _streamConfig.bitRate);
     }
-
-    // 9D Mobile: tell the 9D host the screen shape so the game fills it (see HttpManager gcmap)
-    if ([NineDMobile boolSetting:NineDFillScreenKey] && streamSettings.videoScalingMode != VIDEO_SCALING_STRETCH) {
-        UIWindow* window = self.view.window;
-        CGSize screenSize = window != nil ? window.bounds.size : screen.bounds.size;
-        _streamConfig.clientAspectMilli = [NineDMobile aspectMilliForSize:screenSize];
-    }
     else {
-        _streamConfig.clientAspectMilli = 0;
+        // "Fit the phone screen" (and unknown frame): 1080p on phones whose screen has at
+        // least 1920 pixels on its long side, 720p otherwise, with Moonlight's default bitrate
+        CGSize nativeSize = screen.nativeBounds.size;
+        BOOL fullHd = MAX(nativeSize.width, nativeSize.height) >= 1920;
+        _streamConfig.width = fullHd ? 1920 : 1280;
+        _streamConfig.height = fullHd ? 1080 : 720;
+        _streamConfig.frameRate = nineDFps;
+        // Same table as SettingsViewController updateBitrate: 10 (1080p) or 5 (720p) per 30 FPS
+        _streamConfig.bitRate = (int)lround((fullHd ? 10.0 : 5.0) * nineDFps / 30.0) * 1000;
+        Log(LOG_I, @"9D %@ frame: %dx%d %d FPS %d kbps",
+            _streamConfig.nineDFrame != nil ? @"fit" : @"unknown",
+            _streamConfig.width, _streamConfig.height, _streamConfig.frameRate, _streamConfig.bitRate);
+
+        // Tell the 9D host the screen shape so the game fills it (see HttpManager gcmap).
+        // Not with Stretch: the stretched video already shows the whole stream.
+        if (streamSettings.videoScalingMode != VIDEO_SCALING_STRETCH) {
+            UIWindow* window = self.view.window;
+            CGSize screenSize = window != nil ? window.bounds.size : screen.bounds.size;
+            _streamConfig.clientAspectMilli = [NineDMobile aspectMilliForSize:screenSize];
+        }
+        else {
+            _streamConfig.clientAspectMilli = 0;
+        }
     }
 
     // 9D Mobile: remember the PC the game runs on for the next auto start
@@ -1075,6 +1117,17 @@ static NSMutableSet* hostList;
     if (allowLaunchOrResume) {
         [alertController addAction:[UIAlertAction
                                     actionWithTitle:currentApp == nil ? @"Launch App" : ([app.id isEqualToString:currentApp.id] ? @"Resume App" : @"Resume Running App") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+#if TARGET_OS_IOS
+            // 9D Mobile: a fresh launch asks for the game frame, a resume keeps the session's
+            if (currentApp != nil) {
+                Log(LOG_I, @"Resuming application: %@", currentApp.name);
+                [self nineDResumeApp:currentApp];
+            }
+            else {
+                Log(LOG_I, @"Launching application: %@", app.name);
+                [self nineDLaunchApp:app view:view];
+            }
+#else
             BOOL prepared;
             if (currentApp != nil) {
                 Log(LOG_I, @"Resuming application: %@", currentApp.name);
@@ -1088,6 +1141,7 @@ static NSMutableSet* hostList;
             if (prepared) {
                 [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
             }
+#endif
         }]];
     }
 
@@ -1137,7 +1191,22 @@ static NSMutableSet* hostList;
                                                 }
                                                 else {
                                                     app.host.currentGame = @"0";
+#if TARGET_OS_IOS
+                                                    // 9D Mobile: the closed session's game frame is not needed any more
+                                                    [NineDFrame clearSessionFrameForPc:app.host.uuid appId:currentApp.id];
+#endif
                                                     dispatch_async(dispatch_get_main_queue(), ^{
+#if TARGET_OS_IOS
+                                                        // 9D Mobile: then start the 9D game; its frame is chosen first
+                                                        if (![app.id isEqualToString:currentApp.id]) {
+                                                            [self hideLoadingFrame: ^{
+                                                                [self nineDLaunchApp:app view:view];
+                                                            }];
+                                                        }
+                                                        else {
+                                                            [self hideLoadingFrame:nil];
+                                                        }
+#else
                                                         // If it succeeds and we're to start streaming, segue to the stream
                                                         if (![app.id isEqualToString:currentApp.id] && [self prepareToStreamApp:app]) {
                                                             [self hideLoadingFrame: ^{
@@ -1148,6 +1217,7 @@ static NSMutableSet* hostList;
                                                             // Otherwise, just hide the loading icon
                                                             [self hideLoadingFrame:nil];
                                                         }
+#endif
                                                     });
                                                 }
                                             });
@@ -1200,9 +1270,17 @@ static NSMutableSet* hostList;
     if ([self findRunningApp:app.host]) {
         // If there's a running app, display a menu
         [self appLongClicked:app view:view];
-    } else if ([self prepareToStreamApp:app]) {
+    }
+#if TARGET_OS_IOS
+    else {
+        // 9D Mobile: the game frame is chosen before the launch
+        [self nineDLaunchApp:app view:view];
+    }
+#else
+    else if ([self prepareToStreamApp:app]) {
         [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
     }
+#endif
 }
 
 - (TemporaryApp*) findRunningApp:(TemporaryHost*)host {
@@ -2043,7 +2121,53 @@ static NSMutableSet* hostList;
 
     Log(LOG_I, @"9D auto start: %@ (%@) on %@", game.name, game.id, host.name);
     [_appManager stopRetrieving];
-    if ([self prepareToStreamApp:game]) {
+    if ([runningId isEqualToString:game.id]) {
+        // The game runs already: back into it with the frame it was launched with
+        [self nineDResumeApp:game];
+    }
+    else {
+        // Fresh launch: the player chooses the game frame first
+        [self nineDLaunchApp:game view:nil];
+    }
+}
+
+#pragma mark - 9D Mobile game frame
+
+- (void) nineDLaunchApp:(TemporaryApp*)app view:(UIView*)view {
+    if (app == nil || ![NineDMobile isNineDAppName:app.name]) {
+        // Refuses (9D-only lock) and tells the user
+        [self prepareToStreamApp:app];
+        return;
+    }
+    if (_nineDFramePicker != nil && _nineDFramePicker.presentingViewController != nil) {
+        // Already asking (double tap)
+        return;
+    }
+
+    NSString* pcUuid = app.host.uuid;
+    // A view that left the screen (app grid reloaded) cannot anchor the iPad popover
+    UIView* anchor = (view != nil && view.window != nil) ? view : nil;
+    _nineDFramePicker = [NineDFrame presentPickerFrom:[self activeViewController]
+                                           sourceView:anchor
+                                               pcUuid:pcUuid
+                                           completion:^(NSString* frame) {
+        if (frame == nil) {
+            Log(LOG_I, @"9D frame picker: cancelled");
+            return;
+        }
+        Log(LOG_I, @"9D frame picker: %@", frame);
+        [NineDFrame setLastChoice:frame forPc:pcUuid];
+        if ([self prepareToStreamApp:app nineDFrame:frame]) {
+            [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
+        }
+    }];
+}
+
+- (void) nineDResumeApp:(TemporaryApp*)app {
+    // nil when this phone did not launch the session (or forgot it): shown whole, never cropped
+    NSString* frame = [NineDFrame sessionFrameForPc:app.host.uuid appId:app.id];
+    Log(LOG_I, @"9D resume with frame %@", frame != nil ? frame : @"(unknown)");
+    if ([self prepareToStreamApp:app nineDFrame:frame]) {
         [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
     }
 }

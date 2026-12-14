@@ -17,6 +17,9 @@
 #import "AbsoluteTouchHandler.h"
 #import "KeyboardInputField.h"
 #import "NineDMobile.h"
+#if TARGET_OS_IOS
+#import "NineDTypingBar.h"
+#endif
 
 @implementation StreamView {
     OnScreenControls* onScreenControls;
@@ -29,6 +32,12 @@
     int videoScalingMode;
     // Scaling mode chosen in the settings (videoScalingMode may differ in 9D fill mode)
     int baseVideoScalingMode;
+#if TARGET_OS_IOS
+    // 9D Mobile: whole game frame, aspect-fit for good (setNineDWholeFrame)
+    BOOL nineDWholeFrame;
+    // 9D Mobile: typed text above the on-screen keyboard (while it is open)
+    NineDTypingBar* nineDTypingBar;
+#endif
 
     // iOS 13.4 mouse support
     NSInteger lastMouseButtonMask;
@@ -56,8 +65,9 @@
     self->controllerSupport = controllerSupport;
     self->streamAspectRatio = (float)streamConfig.width / (float)streamConfig.height;
 #if TARGET_OS_IOS
-    // 9D Mobile: no finger of an earlier stream can still count
+    // 9D Mobile: no finger (or keyboard) of an earlier stream can still count
     [NineDMobile noteStreamTouchCount:0];
+    [NineDMobile noteStreamKeyboardVisible:NO];
 #endif
 
     TemporarySettings* settings = [[[DataManager alloc] init] getSettings];
@@ -463,7 +473,14 @@
         UIBarButtonItem *flexibleSpace = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
 
         [customToolbarView setItems:[NSArray arrayWithObjects:doneBarButton, windowsBarButton, escapeBarButton, tabBarButton, shiftBarButton, controlBarButton, altBarButton, deleteBarButton, flexibleSpace, nil]];
+#if TARGET_OS_IOS
+        // 9D Mobile: a bar right above the keyboard shows what is typed (display only),
+        // with the toolbar under it
+        nineDTypingBar = [[NineDTypingBar alloc] initWithWidth:self.bounds.size.width toolbar:customToolbarView];
+        keyInputField.inputAccessoryView = nineDTypingBar;
+#else
         keyInputField.inputAccessoryView = customToolbarView;
+#endif
 #endif
         [keyInputField becomeFirstResponder];
         [keyInputField addTarget:self action:@selector(onKeyboardPressed:) forControlEvents:UIControlEventEditingChanged];
@@ -478,6 +495,10 @@
 #if TARGET_OS_IOS
 // 9D Mobile: switch between crop-to-fill and the scaling mode from the settings
 - (void) setFillVideo:(BOOL)fill {
+    if (nineDWholeFrame) {
+        // The game frame is always shown whole
+        return;
+    }
     if (baseVideoScalingMode == VIDEO_SCALING_STRETCH) {
         // Stretch already fills the screen (distorted), so it wins
         return;
@@ -501,6 +522,17 @@
 
 - (BOOL) isFillVideo {
     return videoScalingMode == VIDEO_SCALING_FILL;
+}
+
+// 9D Mobile game frame: never crop (FILL) or distort (STRETCH) the game frame
+- (void) setNineDWholeFrame {
+    nineDWholeFrame = YES;
+    self.clipsToBounds = NO;
+    if (videoScalingMode != VIDEO_SCALING_FIT) {
+        videoScalingMode = VIDEO_SCALING_FIT;
+        // layoutSubviews resizes the video layer; touch mapping follows getVideoAreaSize
+        [self setNeedsLayout];
+    }
 }
 #endif
 
@@ -884,18 +916,47 @@
     LiSendKeyboardEvent(0x0d, KEY_ACTION_DOWN, 0);
     usleep(50 * 1000);
     LiSendKeyboardEvent(0x0d, KEY_ACTION_UP, 0);
+#if TARGET_OS_IOS
+    // 9D Mobile: Enter sent the line (chat), so the typed text starts over
+    [nineDTypingBar clear];
+#endif
     return NO;
 }
+
+#if TARGET_OS_IOS
+// 9D Mobile: the on-screen keyboard opened: the 9D keys step aside (NineDKeyOverlay)
+- (void)textFieldDidBeginEditing:(UITextField *)textField {
+    [nineDTypingBar clear];
+    [NineDMobile noteStreamKeyboardVisible:YES];
+}
+#endif
 
 - (void)textFieldDidEndEditing:(UITextField *)textField {
     for (NSNumber* keyCode in keysDown) {
         LiSendKeyboardEvent([keyCode shortValue], KEY_ACTION_UP, 0);
     }
     [keysDown removeAllObjects];
+#if TARGET_OS_IOS
+    // 9D Mobile: the keyboard closed (Done, three-finger tap, or by the system): the next
+    // toggle opens it again, the typed text is gone and the 9D keys come back
+    isInputingText = false;
+    [nineDTypingBar clear];
+    [NineDMobile noteStreamKeyboardVisible:NO];
+#endif
 }
 
 - (void)onKeyboardPressed:(UITextField *)textField {
     NSString* inputText = textField.text;
+#if TARGET_OS_IOS
+    // 9D Mobile: show what was typed above the keyboard (the keys are sent below as before).
+    // Same reading as below: empty = backspace, else everything after the "0" sentinel.
+    if ([inputText isEqual:@""]) {
+        [nineDTypingBar deleteBackward];
+    }
+    else if (inputText.length > 1) {
+        [nineDTypingBar appendText:[inputText substringFromIndex:1]];
+    }
+#endif
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
         // If the text became empty, we know the user pressed the backspace key.
         if ([inputText isEqual:@""]) {

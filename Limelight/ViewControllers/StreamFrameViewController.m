@@ -28,6 +28,7 @@
 #import "NineDKeyOverlay.h"
 #import "NineDKeyDefaults.h"
 #import "NineDMobile.h"
+#import "NineDFrame.h"
 #import "HttpManager.h"
 #import "HttpResponse.h"
 #import "HttpRequest.h"
@@ -78,6 +79,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     NineDKeyOverlay *_nineDOverlay;
     // "Quit game" was chosen: the stream is ending on purpose, show no error
     BOOL _nineDQuitting;
+    // The stream is up (connectionStarted) and not ended: keys can reach the PC
+    BOOL _nineDConnected;
 #endif
 }
 
@@ -143,8 +146,14 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     _streamView = [[StreamView alloc] initWithFrame:self.view.frame];
     [_streamView setupStreamView:_controllerSupport interactionDelegate:self config:self.streamConfig];
 #if TARGET_OS_IOS
-    // 9D Mobile: crop the video to fill the whole phone screen (under the notch too)
-    if ([NineDMobile boolSetting:NineDFillScreenKey]) {
+    if (self.streamConfig.nineDWholeFrame) {
+        // 9D Mobile: exact game frame (or a resumed session's unknown frame): the whole
+        // video at its own shape, black bars around it, never cropped or stretched
+        [_streamView setNineDWholeFrame];
+    }
+    else {
+        // 9D Mobile "Fit the phone screen": crop the video to fill the whole phone screen
+        // (under the notch too); the launcher made the game the phone's shape
         [_streamView setFillVideo:YES];
     }
 #endif
@@ -407,6 +416,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 
 - (void) returnToMainFrame {
 #if TARGET_OS_IOS
+    _nineDConnected = NO;
     [_nineDOverlay hide];
 #endif
 
@@ -502,6 +512,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         
         [self->_streamView showOnScreenControls];
 #if TARGET_OS_IOS
+        if (!self->_nineDQuitting) {
+            self->_nineDConnected = YES;
+        }
         [self->_nineDOverlay show];
 #endif
 
@@ -528,6 +541,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         [UIApplication sharedApplication].idleTimerDisabled = NO;
 
 #if TARGET_OS_IOS
+        self->_nineDConnected = NO;
         [self->_nineDOverlay hide];
 
         if (self->_nineDQuitting) {
@@ -629,7 +643,10 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     dispatch_async(dispatch_get_main_queue(), ^{
         // Allow the display to go to sleep now
         [UIApplication sharedApplication].idleTimerDisabled = NO;
-        
+#if TARGET_OS_IOS
+        self->_nineDConnected = NO;
+#endif
+
         NSString* message = [NSString stringWithFormat:@"%s failed with error %d", stageName, errorCode];
         if (portTestFlags != 0) {
             char failingPorts[256];
@@ -659,7 +676,10 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     dispatch_async(dispatch_get_main_queue(), ^{
         // Allow the display to go to sleep now
         [UIApplication sharedApplication].idleTimerDisabled = NO;
-        
+#if TARGET_OS_IOS
+        self->_nineDConnected = NO;
+#endif
+
         UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Connection Error"
                                                                        message:message
                                                                 preferredStyle:UIAlertControllerStyleAlert];
@@ -870,8 +890,14 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     [_streamView toggleKeyboard];
 }
 
-// Fill key (id 122): crop-to-fill on / off, remembered for the next streams
+// Fill key (id 122): crop-to-fill on / off for this stream ("Fit the phone screen" only;
+// every stream of that frame starts filled)
 - (void)nineDKeyOverlayToggleFill:(NineDKeyOverlay *)overlay {
+    if (self.streamConfig.nineDWholeFrame) {
+        // Exact game frame: always the whole frame, never cropped (MOBILE-FRAME.md)
+        [NineDMobile showToast:NineDText(@"nd_fill_locked")];
+        return;
+    }
     if (_settings.videoScalingMode == VIDEO_SCALING_STRETCH) {
         // Stretch already fills the screen
         return;
@@ -879,7 +905,6 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 
     BOOL fill = ![_streamView isFillVideo];
     [_streamView setFillVideo:fill];
-    [NineDMobile setBoolSetting:NineDFillScreenKey value:fill];
     [NineDMobile showToast:NineDText(fill ? @"nd_fill_on" : @"nd_fill_off")];
 }
 
@@ -888,7 +913,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     [self nineDShowQuitDialog];
 }
 
-// Quit dialog for the exit key and the left-edge swipe
+// Menu of the exit key and the left-edge swipe: switch client / quit / leave / cancel
 - (void)nineDShowQuitDialog {
     if (_nineDQuitting || self.presentedViewController != nil) {
         return;
@@ -897,14 +922,18 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     // Nothing may stay held on the PC while the dialog is up
     [_nineDOverlay releaseAll];
 
-    UIAlertController* alert = [UIAlertController alertControllerWithTitle:NineDText(@"nd_quit_title")
+    // Neutral title: the first entry switches clients, it does not leave
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:NineDText(@"nd_menu_title")
                                                                    message:nil
                                                             preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:NineDText(@"nd_quit_switch")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction* action) {
+    UIAlertAction* switchAction = [UIAlertAction actionWithTitle:NineDText(@"nd_quit_switch")
+                                                           style:UIAlertActionStyleDefault
+                                                         handler:^(UIAlertAction* action) {
         [self nineDSendClientSwitchKey];
-    }]];
+    }];
+    // The key needs a running stream (greyed out while connecting); the handler checks again
+    switchAction.enabled = _nineDConnected;
+    [alert addAction:switchAction];
     [alert addAction:[UIAlertAction actionWithTitle:NineDText(@"nd_quit_game")
                                               style:UIAlertActionStyleDestructive
                                             handler:^(UIAlertAction* action) {
@@ -927,7 +956,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 // VK_F24 = 0x87, sent as 0x8000 | VK like every other key, no modifiers,
 // key down then key up ~50 ms later. The dialog already released every held key.
 - (void)nineDSendClientSwitchKey {
-    if (_nineDQuitting) {
+    if (_nineDQuitting || !_nineDConnected) {
+        // Not connected yet (or any more): nothing would reach the launcher
+        Log(LOG_I, @"9D: client switch key not sent, the stream is not connected");
         return;
     }
     static const short kNineDSwitchKey = (short)(0x8000 | 0x87);
@@ -953,6 +984,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     NSData* serverCert = self.streamConfig.serverCert;
     // Sunshine (negative last version field) knows this client by its real unique id
     BOOL useTrueUid = [self.streamConfig.appVersion containsString:@".-"];
+    NSString* pcUuid = self.streamConfig.nineDPcUuid;
+    NSString* appId = self.streamConfig.appID;
 
     [NineDMobile showToast:NineDText(@"nd_quit_closing")];
 
@@ -997,6 +1030,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         }
         else {
             Log(LOG_I, @"9D: game closed on the PC");
+            // The next start is a fresh launch: the frame is chosen again
+            [NineDFrame clearSessionFrameForPc:pcUuid appId:appId];
         }
     });
 }
