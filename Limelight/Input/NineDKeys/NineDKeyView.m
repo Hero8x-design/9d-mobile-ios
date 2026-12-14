@@ -20,6 +20,11 @@ static const CGFloat RING_WIDTH = 2.0;
 // The push strength still counts from STICK_DEADZONE (0 between the two).
 static const CGFloat STICK_DEADZONE = 0.18;
 static const CGFloat STICK_DEADZONE_EXIT = 0.15;
+// Angle hysteresis between the 8 directions: once a direction is held, the finger
+// has to go this many degrees past the 22.5 degree sector edge before it changes,
+// so a finger resting on an edge does not flip the arrows at every touch event
+static const double STICK_SECTOR_HALF = 22.5;
+static const double STICK_SECTOR_HYSTERESIS = 8.0;
 
 // Baseline that centers the font's ascender..descender box on cy
 static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
@@ -35,6 +40,8 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
 
     // Camera stick state
     int _stickDirs;
+    // Sector (0..7) of the held direction, -1 when none is held
+    int _stickSector;
     CGPoint _knob;
     BOOL _knobActive;
 }
@@ -45,6 +52,7 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
         _overlay = overlay;
         _spec = spec;
         _opacity = 70;
+        _stickSector = -1;
 
         self.opaque = NO;
         self.backgroundColor = [UIColor clearColor];
@@ -75,6 +83,7 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
     _latched = NO;
     _locked = NO;
     _stickDirs = 0;
+    _stickSector = -1;
     _knobActive = NO;
     [self setNeedsDisplay];
 }
@@ -341,6 +350,7 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
     }
 
     int dirs = 0;
+    int sector = -1;
     // How far past the dead zone the finger is: 0 at the dead zone edge, 1 at the rim.
     // Only a fraction of the stick radius, so it does not depend on points, pixels or
     // the screen scale.
@@ -352,8 +362,23 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
         strength = MAX(0.0, MIN(1.0, strength));
         // 8 sectors of 45 degrees, 0 = right, counter-clockwise (screen y points down)
         double angle = atan2(-dy, dx) * 180.0 / M_PI;
-        int sector = (int)floor(angle / 45.0 + 0.5);
-        sector = ((sector % 8) + 8) % 8;
+        if (_stickDirs != 0 && _stickSector >= 0) {
+            // A direction is held: keep it until the finger is clearly past its edge
+            double diff = fmod(angle - _stickSector * 45.0, 360.0);
+            if (diff > 180.0) {
+                diff -= 360.0;
+            }
+            else if (diff < -180.0) {
+                diff += 360.0;
+            }
+            if (fabs(diff) <= STICK_SECTOR_HALF + STICK_SECTOR_HYSTERESIS) {
+                sector = _stickSector;
+            }
+        }
+        if (sector < 0) {
+            sector = (int)floor(angle / 45.0 + 0.5);
+            sector = ((sector % 8) + 8) % 8;
+        }
         switch (sector) {
             case 0: dirs = NINED_DIR_RIGHT; break;
             case 1: dirs = NINED_DIR_RIGHT | NINED_DIR_UP; break;
@@ -365,6 +390,7 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
             default: dirs = NINED_DIR_RIGHT | NINED_DIR_DOWN; break;
         }
     }
+    _stickSector = sector;
     [self setStickDirs:dirs strength:strength];
     [self setNeedsDisplay];
 }
@@ -373,6 +399,9 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
 // so it gets every change of direction or strength
 - (void)setStickDirs:(int)dirs strength:(CGFloat)strength {
     _stickDirs = dirs;
+    if (dirs == 0) {
+        _stickSector = -1;
+    }
     [_overlay stickMovedDirs:dirs strength:strength];
 }
 

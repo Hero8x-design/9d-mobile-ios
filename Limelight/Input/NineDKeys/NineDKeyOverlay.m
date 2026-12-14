@@ -1043,12 +1043,15 @@ static int NineDVkForModifier(uint8_t modBit) {
     }
 
     // In the rest gap
-    if (dirs != _stickPressDirs) {
-        // New direction: press it at once instead of waiting for the end of the gap
+    if ((dirs & _stickPressDirs) == 0) {
+        // A clearly new direction (no arrow in common with the last press): press it
+        // at once instead of waiting for the end of the gap
         [self startStickPressAt:now];
         return;
     }
-    // Same direction, maybe another push: the gap follows the new duty
+    // Same or next-door direction (shares an arrow), maybe another push: keep the
+    // gap so the speed stays on the curve; the next press uses the new arrows
+    // (_stickWantedDirs). The gap follows the new duty
     NSTimeInterval gapEnd = _stickGapStart + [self stickGapAfterPress:_stickLastPressLen];
     if (gapEnd <= now) {
         [self startStickPressAt:now];
