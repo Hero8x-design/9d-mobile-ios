@@ -62,7 +62,9 @@ FOUNDATION_EXPORT NSString *const NineDKeyLayoutSuiteName;
 // ---- Used by NineDKeyView only ----
 - (void)keyViewDown:(NineDKeyView *)view;
 - (void)keyViewUp:(NineDKeyView *)view wasPressed:(BOOL)wasPressed cancelled:(BOOL)cancelled;
-- (void)stickChangedFrom:(int)oldDirs to:(int)newDirs;
+// Camera stick: wanted arrows (NINED_DIR_* mask, 0 = released) and how far the finger
+// is pushed past the dead zone (0..1). Called on every finger move.
+- (void)stickMovedDirs:(int)dirs strength:(CGFloat)strength;
 - (void)editTouchBegan:(NineDKeyView *)view touch:(UITouch *)touch;
 - (void)editTouchMoved:(NineDKeyView *)view touch:(UITouch *)touch;
 - (void)editTouchEnded:(NineDKeyView *)view cancelled:(BOOL)cancelled;

@@ -18,6 +18,7 @@ NSString *const NineDFillScreenKey = @"checkbox_9d_fill_screen";
 NSString *const NineDAutoResolutionKey = @"checkbox_9d_auto_resolution";
 NSString *const NineDOnlyGameKey = @"checkbox_9d_only_game";
 NSString *const NineDLastPcKey = @"9d_last_pc";
+NSString *const NineDCameraSpeedKey = @"list_9d_camera_speed";
 
 // The toast on screen (main thread only)
 static UILabel *sToastLabel;
@@ -34,6 +35,25 @@ static UILabel *sToastLabel;
 
 + (void)setBoolSetting:(NSString *)key value:(BOOL)value {
     [[NSUserDefaults standardUserDefaults] setBool:value forKey:key];
+}
+
++ (NineDCameraSpeed)cameraSpeed {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    if ([defaults objectForKey:NineDCameraSpeedKey] == nil) {
+        return NineDCameraSpeedNormal;
+    }
+    NSInteger value = [defaults integerForKey:NineDCameraSpeedKey];
+    if (value < NineDCameraSpeedSlow || value > NineDCameraSpeedFast) {
+        return NineDCameraSpeedNormal;
+    }
+    return (NineDCameraSpeed)value;
+}
+
++ (void)setCameraSpeed:(NineDCameraSpeed)speed {
+    if (speed < NineDCameraSpeedSlow || speed > NineDCameraSpeedFast) {
+        speed = NineDCameraSpeedNormal;
+    }
+    [[NSUserDefaults standardUserDefaults] setInteger:speed forKey:NineDCameraSpeedKey];
 }
 
 + (NSString *)lastPcUuid {

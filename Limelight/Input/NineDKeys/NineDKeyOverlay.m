@@ -12,6 +12,7 @@
 
 #import "NineDKeyView.h"
 #import "NineDKeyDefaults.h"
+#import "NineDMobile.h"
 
 #include <Limelight.h>
 
@@ -32,6 +33,20 @@ static const CGFloat MIN_EDIT_SIZE = 0.06;
 static const CGFloat MAX_EDIT_SIZE = 0.30;
 // Finger movement (points) before an edit drag starts
 static const CGFloat TOUCH_SLOP = 8.0;
+
+// Camera stick. The game turns the camera a fixed 2.5 degrees on every frame an arrow
+// key is down (XProc_MainGame.cpp, _XDEF_KEY_CAMERAROTATESPEED), so holding an arrow
+// always turns at full speed. To make the stick slower and analog, the arrows are
+// pulsed: they are down for a share ("duty") of fixed 33 ms steps (about 2 game frames
+// at 60 FPS, long enough for the game to see every press). The speed only depends on
+// the duty, not on the phone's refresh rate, screen scale or touch rate.
+static const NSTimeInterval STICK_PULSE_STEP = 0.033;
+// Duty with the finger at the rim, by NineDCameraSpeed (Slow / Normal / Fast).
+// Fast at the rim = arrows held (the old behaviour).
+static const double STICK_MAX_DUTY[3] = {0.35, 0.60, 1.0};
+// Duty at the dead zone edge, as a fraction of the rim duty; between the two the duty
+// grows with the square of the push, so small pushes turn gently
+static const double STICK_MIN_RESPONSE = 0.25;
 
 static CGFloat NineDClamp(CGFloat value, CGFloat lo, CGFloat hi) {
     if (hi < lo) {
@@ -142,6 +157,16 @@ static int NineDVkForModifier(uint8_t modBit) {
     BOOL _ctrlLocked;
     // A key was pressed while a one-shot Ctrl was latched; release Ctrl after that key
     BOOL _ctrlOneShotUsed;
+
+    // Camera stick: arrows the finger points at, arrows down on the PC right now
+    // (NINED_DIR_* masks), share of the pulse steps the arrows are down, pulse
+    // accumulator, rim duty from the "Camera speed" setting, and the pulse timer
+    int _stickWantedDirs;
+    int _stickSentDirs;
+    double _stickDuty;
+    double _stickAccum;
+    double _stickMaxDuty;
+    NSTimer *_stickTimer;
 }
 
 #pragma mark - Settings
@@ -941,7 +966,96 @@ static int NineDVkForModifier(uint8_t modBit) {
 
 #pragma mark - Camera stick
 
-- (void)stickChangedFrom:(int)oldDirs to:(int)newDirs {
+- (void)stickMovedDirs:(int)dirs strength:(CGFloat)strength {
+    if (dirs == 0) {
+        // Finger lifted or back in the dead zone
+        [self stopStickPulse];
+        _stickWantedDirs = 0;
+        _stickDuty = 0;
+        _stickAccum = 0;
+        [self sendStickDirs:0];
+        return;
+    }
+
+    BOOL starting = (_stickWantedDirs == 0);
+    if (starting) {
+        // Read the setting once per push (it is changed outside the stream)
+        NineDCameraSpeed speed = [NineDMobile cameraSpeed];
+        _stickMaxDuty = STICK_MAX_DUTY[(NSInteger)speed];
+    }
+    double push = MAX(0.0, MIN(1.0, (double)strength));
+    double response = STICK_MIN_RESPONSE + (1.0 - STICK_MIN_RESPONSE) * push * push;
+    _stickDuty = MAX(0.0, MIN(1.0, _stickMaxDuty * response));
+    _stickWantedDirs = dirs;
+
+    if (_stickDuty >= 0.999) {
+        // Full speed: just hold the arrows
+        [self stopStickPulse];
+        [self sendStickDirs:dirs];
+        return;
+    }
+
+    if (_stickSentDirs != 0) {
+        // In a "down" step: follow a new direction at once
+        [self sendStickDirs:dirs];
+    }
+    if (_stickTimer == nil) {
+        // A fresh push starts with a "down" step so the camera answers at once
+        _stickAccum = starting ? 1.0 : 0.0;
+        [self startStickPulse];
+        if (starting) {
+            [self stickPulseStep];
+        }
+    }
+}
+
+- (void)startStickPulse {
+    [self stopStickPulse];
+    __weak NineDKeyOverlay *weakSelf = self;
+    NSTimer *timer = [NSTimer timerWithTimeInterval:STICK_PULSE_STEP repeats:YES block:^(NSTimer *t) {
+        NineDKeyOverlay *strongSelf = weakSelf;
+        if (strongSelf == nil) {
+            [t invalidate];
+            return;
+        }
+        [strongSelf stickPulseStep];
+    }];
+    timer.tolerance = 0.003;
+    // Common modes: keeps pulsing while UIKit tracks touches
+    [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
+    _stickTimer = timer;
+}
+
+- (void)stopStickPulse {
+    [_stickTimer invalidate];
+    _stickTimer = nil;
+}
+
+// One pulse step: the arrows are down for _stickDuty of the steps, spread evenly
+- (void)stickPulseStep {
+    if (_stickWantedDirs == 0) {
+        [self stopStickPulse];
+        [self sendStickDirs:0];
+        return;
+    }
+    _stickAccum += _stickDuty;
+    if (_stickAccum >= 1.0) {
+        _stickAccum -= 1.0;
+        [self sendStickDirs:_stickWantedDirs];
+    }
+    else {
+        [self sendStickDirs:0];
+    }
+}
+
+// Puts the arrows of newDirs down on the PC and lifts the others
+- (void)sendStickDirs:(int)newDirs {
+    int oldDirs = _stickSentDirs;
+    if (newDirs == oldDirs) {
+        return;
+    }
+    _stickSentDirs = newDirs;
+
     const int dirs[4] = {NINED_DIR_LEFT, NINED_DIR_UP, NINED_DIR_RIGHT, NINED_DIR_DOWN};
     const int vks[4] = {NINED_VK_LEFT, NINED_VK_UP, NINED_VK_RIGHT, NINED_VK_DOWN};
 
@@ -965,6 +1079,13 @@ static int NineDVkForModifier(uint8_t modBit) {
 - (void)releaseAll {
     // Pending stretched KEY_UPs become no-ops; the keys are released below
     [_pendingKeyUps removeAllObjects];
+
+    // Stop the camera stick pulses; its arrows are in _heldVks and released below
+    [self stopStickPulse];
+    _stickWantedDirs = 0;
+    _stickSentDirs = 0;
+    _stickDuty = 0;
+    _stickAccum = 0;
 
     // Normal keys first, modifiers last
     NSMutableArray<NSNumber *> *mods = [NSMutableArray array];

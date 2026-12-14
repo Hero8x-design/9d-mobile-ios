@@ -21,12 +21,25 @@ FOUNDATION_EXPORT NSString *const NineDAutoResolutionKey;
 // Settings can overwrite an old "off" value with YES)
 FOUNDATION_EXPORT NSString *const NineDOnlyGameKey;
 FOUNDATION_EXPORT NSString *const NineDLastPcKey;
+// "Camera speed" of the on-screen camera stick (NineDCameraSpeed value)
+FOUNDATION_EXPORT NSString *const NineDCameraSpeedKey;
+
+// Camera stick speeds, in the order of the settings row
+typedef NS_ENUM(NSInteger, NineDCameraSpeed) {
+    NineDCameraSpeedSlow = 0,
+    NineDCameraSpeedNormal = 1,
+    NineDCameraSpeedFast = 2,
+};
 
 @interface NineDMobile : NSObject
 
 // On/off setting (default on when it was never saved)
 + (BOOL)boolSetting:(NSString *)key;
 + (void)setBoolSetting:(NSString *)key value:(BOOL)value;
+
+// Camera stick speed (default Normal when it was never saved or is invalid)
++ (NineDCameraSpeed)cameraSpeed;
++ (void)setCameraSpeed:(NineDCameraSpeed)speed;
 
 // uuid of the PC the 9D game was last started on, or nil
 + (NSString *)lastPcUuid;

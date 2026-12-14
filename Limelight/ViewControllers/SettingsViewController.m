@@ -41,6 +41,8 @@ enum {
     UISegmentedControl *_nineDAutoStartSelector;
     UISegmentedControl *_nineDFillSelector;
     UISegmentedControl *_nineDAutoResolutionSelector;
+    // Slow / Normal / Fast
+    UISegmentedControl *_nineDCameraSpeedSelector;
 #endif
 }
 
@@ -380,11 +382,24 @@ static const int bitrateTable[] = {
                                                  on:[NineDMobile boolSetting:NineDFillScreenKey]];
     _nineDAutoResolutionSelector = [self addNineDRowWithTitle:NineDText(@"title_checkbox_9d_auto_resolution")
                                                            on:[NineDMobile boolSetting:NineDAutoResolutionKey]];
+    // Camera stick speed: Slow / Normal / Fast (segment index = NineDCameraSpeed value)
+    _nineDCameraSpeedSelector = [self addNineDRowWithTitle:NineDText(@"title_9d_camera_speed")
+                                                     items:@[NineDText(@"nd_camera_speed_slow"),
+                                                             NineDText(@"nd_camera_speed_normal"),
+                                                             NineDText(@"nd_camera_speed_fast")]
+                                                  selected:(NSInteger)[NineDMobile cameraSpeed]];
     // 9D Mobile: no "Show only Cửu Long Tranh Bá" switch: the app only ever shows the 9D game
 }
 
 // One "title + No / Yes" row below the lowest setting
 - (UISegmentedControl *) addNineDRowWithTitle:(NSString *)title on:(BOOL)on {
+    return [self addNineDRowWithTitle:title
+                                items:@[NineDText(@"nd_no"), NineDText(@"nd_yes")]
+                             selected:on ? 1 : 0];
+}
+
+// One "title + choices" row below the lowest setting
+- (UISegmentedControl *) addNineDRowWithTitle:(NSString *)title items:(NSArray<NSString *> *)items selected:(NSInteger)selected {
     UIView *container = self.scrollView != nil ? self.scrollView : self.view;
 
     CGFloat lowestY = 0;
@@ -410,7 +425,7 @@ static const int bitrateTable[] = {
     label.frame = CGRectMake(labelX, lowestY + 8,
                              MIN(MAX(label.frame.size.width, 208.0), maxLabelWidth), label.frame.size.height);
 
-    UISegmentedControl *selector = [[UISegmentedControl alloc] initWithItems:@[NineDText(@"nd_no"), NineDText(@"nd_yes")]];
+    UISegmentedControl *selector = [[UISegmentedControl alloc] initWithItems:items];
     if (styleSource != nil) {
         selector.tintColor = styleSource.tintColor;
         selector.selectedSegmentTintColor = styleSource.selectedSegmentTintColor;
@@ -420,7 +435,9 @@ static const int bitrateTable[] = {
     else {
         selector.frame = CGRectMake(16, CGRectGetMaxY(label.frame) + 8, 300, 28);
     }
-    selector.selectedSegmentIndex = on ? 1 : 0;
+    if (selected >= 0 && selected < (NSInteger)items.count) {
+        selector.selectedSegmentIndex = selected;
+    }
 
     [container addSubview:label];
     [container addSubview:selector];
@@ -743,6 +760,9 @@ static const int bitrateTable[] = {
     }
     if (_nineDAutoResolutionSelector != nil) {
         [NineDMobile setBoolSetting:NineDAutoResolutionKey value:[_nineDAutoResolutionSelector selectedSegmentIndex] == 1];
+    }
+    if (_nineDCameraSpeedSelector != nil && [_nineDCameraSpeedSelector selectedSegmentIndex] >= 0) {
+        [NineDMobile setCameraSpeed:(NineDCameraSpeed)[_nineDCameraSpeedSelector selectedSegmentIndex]];
     }
     // 9D Mobile: the 9D-only lock cannot be turned off (overwrites an old "off" value)
     [NineDMobile setBoolSetting:NineDOnlyGameKey value:YES];

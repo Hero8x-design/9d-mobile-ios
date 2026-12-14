@@ -75,6 +75,10 @@ static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
         @"title_9d_keys_opacity": @"9D key opacity",
         @"nd_no": @"No",
         @"nd_yes": @"Yes",
+        @"title_9d_camera_speed": @"Camera speed",
+        @"nd_camera_speed_slow": @"Slow",
+        @"nd_camera_speed_normal": @"Normal",
+        @"nd_camera_speed_fast": @"Fast",
 
         @"nd_quit_title": @"Leave the game?",
         @"nd_quit_game": @"Quit game (close it on the PC)",
@@ -184,6 +188,10 @@ static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
         @"title_9d_keys_opacity": @"Độ mờ nút 9D",
         @"nd_no": @"Không",
         @"nd_yes": @"Có",
+        @"title_9d_camera_speed": @"Tốc độ camera",
+        @"nd_camera_speed_slow": @"Chậm",
+        @"nd_camera_speed_normal": @"Vừa",
+        @"nd_camera_speed_fast": @"Nhanh",
 
         @"nd_quit_title": @"Rời game?",
         @"nd_quit_game": @"Thoát game (đóng trên PC)",

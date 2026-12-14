@@ -314,7 +314,7 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
     _pressedKey = NO;
     if (_spec.kind == NineDKeyKindCameraStick) {
         _knobActive = NO;
-        [self setStickDirs:0];
+        [self setStickDirs:0 strength:0];
     }
     [overlay keyViewUp:self wasPressed:wasPressed cancelled:cancelled];
     [self setNeedsDisplay];
@@ -337,7 +337,13 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
     }
 
     int dirs = 0;
+    // How far past the dead zone the finger is: 0 at the dead zone edge, 1 at the rim.
+    // Only a fraction of the stick radius, so it does not depend on points, pixels or
+    // the screen scale.
+    CGFloat strength = 0;
     if (r > 0 && dist >= r * STICK_DEADZONE) {
+        strength = (dist / r - STICK_DEADZONE) / (1.0 - STICK_DEADZONE);
+        strength = MAX(0.0, MIN(1.0, strength));
         // 8 sectors of 45 degrees, 0 = right, counter-clockwise (screen y points down)
         double angle = atan2(-dy, dx) * 180.0 / M_PI;
         int sector = (int)floor(angle / 45.0 + 0.5);
@@ -353,16 +359,15 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
             default: dirs = NINED_DIR_RIGHT | NINED_DIR_DOWN; break;
         }
     }
-    [self setStickDirs:dirs];
+    [self setStickDirs:dirs strength:strength];
     [self setNeedsDisplay];
 }
 
-- (void)setStickDirs:(int)dirs {
-    if (dirs != _stickDirs) {
-        int old = _stickDirs;
-        _stickDirs = dirs;
-        [_overlay stickChangedFrom:old to:dirs];
-    }
+// The overlay decides how the arrows are sent (held or pulsed for the camera speed),
+// so it gets every change of direction or strength
+- (void)setStickDirs:(int)dirs strength:(CGFloat)strength {
+    _stickDirs = dirs;
+    [_overlay stickMovedDirs:dirs strength:strength];
 }
 
 @end
