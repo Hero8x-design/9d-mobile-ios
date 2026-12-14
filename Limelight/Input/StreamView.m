@@ -449,7 +449,16 @@
         return;
     }
 
-    if (isInputingText) {
+#if TARGET_OS_IOS
+    // 9D Mobile: whether the keyboard is up is read from the text field itself. The flag
+    // alone could say "open" after the system took the keyboard away (an alert, the app
+    // going to the background...), and then the 9D keyboard key only "closed" a keyboard
+    // that was not there: the keyboard never came up on that tap.
+    BOOL keyboardUp = keyInputField.isFirstResponder;
+#else
+    BOOL keyboardUp = isInputingText;
+#endif
+    if (keyboardUp) {
         Log(LOG_D, @"Closing the keyboard");
         [keyInputField resignFirstResponder];
         isInputingText = false;
@@ -482,8 +491,20 @@
         keyInputField.inputAccessoryView = customToolbarView;
 #endif
 #endif
-        [keyInputField becomeFirstResponder];
         [keyInputField addTarget:self action:@selector(onKeyboardPressed:) forControlEvents:UIControlEventEditingChanged];
+#if TARGET_OS_IOS
+        if (![keyInputField becomeFirstResponder]) {
+            // Nothing opened (no window yet, or the system refused): leave everything as
+            // it was so the next tap tries again
+            Log(LOG_W, @"9D: the on-screen keyboard could not be opened");
+            keyInputField.inputAccessoryView = nil;
+            nineDTypingBar = nil;
+            isInputingText = false;
+            return;
+        }
+#else
+        [keyInputField becomeFirstResponder];
+#endif
 
         // Undo causes issues for our state management, so turn it off
         [keyInputField.undoManager disableUndoRegistration];
@@ -924,10 +945,18 @@
 }
 
 #if TARGET_OS_IOS
-// 9D Mobile: the on-screen keyboard opened: the 9D keys step aside (NineDKeyOverlay)
+// 9D Mobile: the on-screen keyboard opened: the 9D keys step aside (NineDKeyOverlay).
+// Told on the next turn of the main loop, once becomeFirstResponder has finished and the
+// keyboard is on its way (hiding views in the middle of it must not disturb it), and only
+// if the field is still the one being typed in.
 - (void)textFieldDidBeginEditing:(UITextField *)textField {
     [nineDTypingBar clear];
-    [NineDMobile noteStreamKeyboardVisible:YES];
+    __weak UITextField *field = textField;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (field != nil && field.isFirstResponder) {
+            [NineDMobile noteStreamKeyboardVisible:YES];
+        }
+    });
 }
 #endif
 
