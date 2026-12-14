@@ -18,6 +18,10 @@
 
 @property id<MDNSCallback> callback;
 
+// 9D Mobile: browse for _nvstream._tcp without resolving or reporting any PC. This only
+// makes iOS show the Local Network permission prompt early (before the first QR scan).
+@property BOOL browseOnly;
+
 - (id) initWithCallback:(id<MDNSCallback>) callback;
 - (void) searchForHosts;
 - (void) stopSearching;

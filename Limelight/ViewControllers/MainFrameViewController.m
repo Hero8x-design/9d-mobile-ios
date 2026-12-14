@@ -2156,11 +2156,20 @@ static NSMutableSet* hostList;
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
             TemporaryHost* found = nil;
             BOOL isNew = NO;
-            for (NSString* ip in payload.hosts) {
-                found = [self->_discMan nineDFindOrAddHost:[payload addressForHost:ip] isNew:&isNew];
-                if (found != nil) {
+            // 9D Mobile: retry for up to ~10 s, 1 s apart. The first LAN request fails while
+            // iOS is still showing the Local Network permission prompt.
+            NSDate* deadline = [NSDate dateWithTimeIntervalSinceNow:10];
+            while (YES) {
+                for (NSString* ip in payload.hosts) {
+                    found = [self->_discMan nineDFindOrAddHost:[payload addressForHost:ip] isNew:&isNew];
+                    if (found != nil) {
+                        break;
+                    }
+                }
+                if (found != nil || [deadline timeIntervalSinceNow] <= 1) {
                     break;
                 }
+                [NSThread sleepForTimeInterval:1];
             }
             dispatch_async(dispatch_get_main_queue(), ^{
                 [self nineDQrFoundPc:found isNew:isNew payload:payload confirmed:confirmed];

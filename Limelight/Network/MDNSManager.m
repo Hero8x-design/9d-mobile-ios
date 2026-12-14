@@ -246,7 +246,12 @@ static NSString* NV_SERVICE_TYPE = @"_nvstream._tcp";
 
 - (void)netServiceBrowser:(NSNetServiceBrowser *)aNetServiceBrowser didFindService:(NSNetService *)aNetService moreComing:(BOOL)moreComing {
     Log(LOG_D, @"Found service: %@", aNetService);
-    
+
+    if (self.browseOnly) {
+        // 9D Mobile: no resolve, no STUN, no host callback
+        return;
+    }
+
     if (![services containsObject:aNetService]) {
         Log(LOG_I, @"Found new host: %@", aNetService.name);
         [aNetService setDelegate:self];
