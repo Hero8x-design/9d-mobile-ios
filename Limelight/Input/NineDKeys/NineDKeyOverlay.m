@@ -10,6 +10,7 @@
 
 #if TARGET_OS_IOS
 
+#import <QuartzCore/QuartzCore.h>
 #import "NineDKeyView.h"
 #import "NineDKeyDefaults.h"
 #import "NineDMobile.h"
@@ -19,6 +20,10 @@
 NSString *const NineDKeyLayoutSuiteName = @"OSC_9D";
 
 static NSString *const PREF_MENU_OPEN = @"menu_open";
+// Revision of the default layout the saved positions were last brought in line with
+static NSString *const PREF_LAYOUT_REV = @"layout_rev";
+// 2 = Near / Far above Close / Chat, Client key on the top line (14/12)
+static const NSInteger LAYOUT_REV = 2;
 // Settings in the standard NSUserDefaults (same names as the Android preferences)
 static NSString *const PREF_SHOW_KEYS = @"checkbox_show_9d_keys";
 static NSString *const PREF_OPACITY = @"seekbar_9d_keys_opacity";
@@ -67,17 +72,59 @@ static const NSTimeInterval CAMERA_PRESS_DELAY = 0.050;
 // Wait after releasing the right button before the cursor is moved, so the game
 // handles the release where the button was held
 static const NSTimeInterval CAMERA_RELEASE_DELAY = 0.040;
-// Counts sent on each axis since the right button went down, as a path length (every
-// count adds, whatever its direction), after which the cursor is parked again (release,
-// park, press) before it can drift onto a game window. The camera keeps the rest of the
-// movement and goes on after the new press.
-// Path length, not the net total: Windows moves the cursor by accelerated pixels
-// ("Enhance pointer precision" applies to the relative moves Sunshine sends) while the
-// camera gets the exact counts, so a fast swipe one way and a slow swipe back cancel in
-// counts but not on the screen. With an acceleration gain g, the cursor stays within
-// g * CAMERA_DRIFT_* pixels of the safe point.
+// How far the cursor may drift from the safe point while the right button is down, in
+// counts on each axis, before it is parked again (release, park, press) so it can never
+// reach a game window. The camera keeps the rest of the movement and goes on after the
+// new press. Values for the smallest game frame (1024 x 768, CAMERA_DRIFT_REF_*); larger
+// frames allow proportionally more (hostFrameSize), up to CAMERA_DRIFT_MAX_SCALE_*.
+//
+// Windows moves the cursor by accelerated pixels ("Enhance pointer precision" applies to
+// the relative moves Sunshine sends) while the camera gets the exact counts, so a fast
+// swipe one way and a slow swipe back cancel in counts but not on the screen. The drift
+// is therefore estimated pessimistically: a count away from the safe point adds 1, a count
+// back toward it only gives CAMERA_DRIFT_BACK_CREDIT back. The path length (every count
+// adds) is also capped at CAMERA_PATH_LIMIT times the limit, so no swipe pattern can walk
+// the cursor away: with an acceleration gain g, the cursor stays within
+// g * CAMERA_PATH_LIMIT * CAMERA_DRIFT_* pixels of the safe point in the worst case and
+// within g * CAMERA_DRIFT_* for an ordinary drag.
+// (Build 18 used the path length alone with 200 / 80: the small vertical wobble of every
+// horizontal swipe used the 80 up quickly, so the button was released and pressed again,
+// with the camera standing still ~100 ms each time, every 40-100 points of finger travel.
+// That was the main cause of the jerky camera.)
 static const int CAMERA_DRIFT_X = 200;
 static const int CAMERA_DRIFT_Y = 80;
+static const double CAMERA_DRIFT_REF_WIDTH = 1024.0;
+static const double CAMERA_DRIFT_REF_HEIGHT = 768.0;
+// 1920 / 1024 would be 1.875: kept lower so the safe margin grows less than the frame
+static const double CAMERA_DRIFT_MAX_SCALE_X = 1.6;
+static const double CAMERA_DRIFT_MAX_SCALE_Y = 1.3;
+static const double CAMERA_DRIFT_BACK_CREDIT = 0.5;
+static const double CAMERA_PATH_LIMIT = 2.5;
+// While the finger rests on the pad (no movement for CAMERA_PAUSE_TIME, nothing left to
+// send) and the cursor has used this part of a limit, it is parked again right then, so
+// the short stop of the camera falls in the pause instead of in the middle of a swipe
+static const double CAMERA_PAUSE_REPARK_PART = 0.6;
+static const NSTimeInterval CAMERA_PAUSE_TIME = 0.080;
+// Motion is sent once per display frame (CADisplayLink, 60 / 120 Hz), through a light
+// low-pass: each frame sends 1 - exp(-dt / CAMERA_SMOOTH_TIME) of what the finger did and
+// has not been sent yet (~12 ms of extra delay), so uneven touch timing becomes even
+// steps; whole counts only, the fraction is carried to the next frame. Less than
+// CAMERA_TAIL_COUNTS left is sent at once (no endless tail).
+static const double CAMERA_SMOOTH_TIME = 0.012;
+static const double CAMERA_TAIL_COUNTS = 0.5;
+// Right after the right button goes down the motion that waited (drag start slop, park
+// and press delays, a repark) is caught up gently: the smoothing time starts at
+// CAMERA_CATCHUP_TIME and goes back to CAMERA_SMOOTH_TIME over CAMERA_CATCHUP_WINDOW,
+// instead of one big jump in the first packet
+static const double CAMERA_CATCHUP_TIME = 0.050;
+static const NSTimeInterval CAMERA_CATCHUP_WINDOW = 0.300;
+
+// Client chooser (F24): two presses within this time count as one on the PC (the
+// launcher ignores the second, MOBILE-CLIENT-SWITCH.md), so the second is ignored here too
+static const NSTimeInterval SWITCH_KEY_DEBOUNCE = 0.45;
+// The launcher closes its chooser after 60 s without a tap (each tap restarts the 60 s):
+// the keys come back a little after that if no tap came
+static const NSTimeInterval CHOOSER_AUTO_CLOSE = 62.0;
 
 // Camera pad steps
 typedef NS_ENUM(NSInteger, NineDCameraState) {
@@ -128,15 +175,21 @@ static void NineDRemoveSavedPositions(NSUserDefaults *prefs) {
     }
 }
 
-static BOOL NineDIsModifierVk(int vk) {
-    return vk == NINED_VK_LCONTROL || vk == NINED_VK_LMENU || vk == NINED_VK_LSHIFT;
+// YES when a saved {x, y, size} is the first layout's default of that key ({x, y, size}
+// from legacyDefaultsWithAspect, nil = no such key). Saved values went through a round
+// to whole points and to 4 decimals, so they match within a few thousandths.
+static BOOL NineDIsLegacyDefault(NSArray<NSNumber *> *legacy, double x, double y, double size) {
+    if (legacy.count != 3) {
+        return NO;
+    }
+    const double tolerance = 0.004;
+    return fabs(legacy[0].doubleValue - x) <= tolerance &&
+           fabs(legacy[1].doubleValue - y) <= tolerance &&
+           fabs(legacy[2].doubleValue - size) <= tolerance;
 }
 
-static int NineDClampInt(int value, int lo, int hi) {
-    if (hi < lo) {
-        return lo;
-    }
-    return MAX(lo, MIN(hi, value));
+static BOOL NineDIsModifierVk(int vk) {
+    return vk == NINED_VK_LCONTROL || vk == NINED_VK_LMENU || vk == NINED_VK_LSHIFT;
 }
 
 // Latched modifiers the PC must not see together with this overlay key
@@ -166,9 +219,71 @@ static int NineDVkForModifier(uint8_t modBit) {
     }
 }
 
+// Moves the part of the finger motion the low-pass lets through this frame from
+// "pending" to "carry" (sent from there in whole counts)
+static void NineDCameraLetThrough(double *pending, double *carry, double alpha) {
+    double take = fabs(*pending) < CAMERA_TAIL_COUNTS ? *pending : *pending * alpha;
+    *pending -= take;
+    *carry += take;
+}
+
+// Counts of "want" that may be sent on one axis without passing the drift limit
+// (see CAMERA_DRIFT_*): toward the safe point everything back to it plus the limit on the
+// other side, away from it what is left of the limit; never more than the path cap allows
+static int NineDCameraAllowed(int want, double drift, double path, double limit) {
+    if (want == 0) {
+        return 0;
+    }
+    double size = fabs(drift);
+    BOOL away = size < 1e-9 || ((want > 0) == (drift > 0));
+    double room = away ? limit - size : size / CAMERA_DRIFT_BACK_CREDIT + limit;
+    room = MIN(room, limit * CAMERA_PATH_LIMIT - path);
+    int most = (int)floor(MAX(0.0, room));
+    return want > 0 ? MIN(want, most) : MAX(want, -most);
+}
+
+// Drift estimate (signed counts from the safe point) after "sent" counts on that axis
+static double NineDCameraDriftAfter(double drift, int sent) {
+    if (sent == 0) {
+        return drift;
+    }
+    double s = (double)sent;
+    if (fabs(drift) < 1e-9 || (s > 0) == (drift > 0)) {
+        return drift + s;
+    }
+    // Back toward the safe point: only part of it counts (the cursor may have moved less)
+    double size = fabs(drift);
+    double credited = fabs(s) * CAMERA_DRIFT_BACK_CREDIT;
+    if (credited <= size) {
+        return drift > 0 ? drift - credited : drift + credited;
+    }
+    // Past the safe point: the counts beyond it count in full on the other side
+    double beyond = fabs(s) - size / CAMERA_DRIFT_BACK_CREDIT;
+    return s > 0 ? beyond : -beyond;
+}
+
+// Display link target that does not keep the overlay alive (CADisplayLink retains its target)
+@interface NineDCameraLinkProxy : NSObject
+@property (nonatomic, weak) NineDKeyOverlay *overlay;
+- (void)tick:(CADisplayLink *)link;
+@end
+
 @interface NineDKeyOverlay ()
 - (void)editDoneTapped:(id)sender;
 - (void)editResetTapped:(id)sender;
+- (void)showKeysTapped:(id)sender;
+- (void)cameraTick:(CADisplayLink *)link;
+@end
+
+@implementation NineDCameraLinkProxy
+- (void)tick:(CADisplayLink *)link {
+    NineDKeyOverlay *overlay = self.overlay;
+    if (overlay == nil) {
+        [link invalidate];
+        return;
+    }
+    [overlay cameraTick:link];
+}
 @end
 
 @implementation NineDKeyOverlay {
@@ -218,18 +333,40 @@ static int NineDVkForModifier(uint8_t modBit) {
     CGPoint _camLastPoint;
     // Mouse counts per point for this drag (from the "Camera speed" setting)
     double _camScale;
-    // Motion not sent yet, in counts (keeps the fraction, so slow drags still move)
+    // Finger motion not let through the low-pass yet, in counts
     double _camPendingX;
     double _camPendingY;
-    // Path length in counts sent on each axis since the right button went down
-    // (bounds how far the cursor can have drifted, see CAMERA_DRIFT_*)
-    int _camPathX;
-    int _camPathY;
+    // Let through but not sent yet: the fraction of a count (so slow drags still move)
+    double _camCarryX;
+    double _camCarryY;
+    // Since the right button went down: estimated cursor drift (signed counts, see
+    // CAMERA_DRIFT_*) and path length (every count sent adds) on each axis
+    double _camDriftX;
+    double _camDriftY;
+    double _camPathX;
+    double _camPathY;
+    // Sends the motion once per display frame while a drag runs (see CAMERA_SMOOTH_TIME)
+    CADisplayLink *_camLink;
+    CFTimeInterval _camLastTick;
+    // Uptime of the last right button press (catch-up smoothing) and of the last finger
+    // movement on the pad (pause repark)
+    NSTimeInterval _camPressTime;
+    NSTimeInterval _camLastMoveTime;
     // Which of the two park points the next press uses
     NSUInteger _camParkIndex;
     // Bumped to cancel the pending park / press step and the pending cursor restore
     NSUInteger _camPhaseToken;
     NSUInteger _camRestoreToken;
+
+    // Client chooser on the PC (F24): believed open, keys hidden for it, a stream finger
+    // came down since the keys hid, token of the pending auto-close timer, last F24
+    BOOL _chooserOpen;
+    BOOL _chooserKeysHidden;
+    BOOL _chooserSawStreamTouch;
+    NSUInteger _chooserToken;
+    NSTimeInterval _lastSwitchKeyTime;
+    // "Show keys" pill shown while the keys are hidden for the chooser
+    UIButton *_showKeysPill;
 }
 
 #pragma mark - Settings
@@ -295,6 +432,7 @@ static int NineDVkForModifier(uint8_t modBit) {
 }
 
 - (void)dealloc {
+    [_camLink invalidate];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
@@ -320,6 +458,7 @@ static int NineDVkForModifier(uint8_t modBit) {
     if (_toast != nil) {
         _toast.center = CGPointMake(size.width / 2, size.height * 0.85);
     }
+    [self layoutShowKeysPill];
 }
 
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
@@ -370,6 +509,19 @@ static int NineDVkForModifier(uint8_t modBit) {
     }
     _builtSize = self.bounds.size;
 
+    if ([_prefs integerForKey:PREF_LAYOUT_REV] < LAYOUT_REV) {
+        // Layout 2 (user 14/12): Near / Far go right above Close / Chat. The left column
+        // takes its new default places once, wherever it was saved before.
+        NSArray<NSNumber *> *moved = @[@(NINED_ID_ZOOM_IN), @(NINED_ID_ZOOM_OUT), @(NINED_ID_ESC),
+                                       @(NINED_ID_CHAT), @(NINED_ID_CAMERA)];
+        for (NSNumber *keyId in moved) {
+            [_prefs removeObjectForKey:NineDPrefKeyForId(keyId.integerValue)];
+        }
+        [_prefs setInteger:LAYOUT_REV forKey:PREF_LAYOUT_REV];
+    }
+    // Where the keys were by default in the first layout (see legacyDefaultsWithAspect)
+    NSDictionary<NSNumber *, NSArray<NSNumber *> *> *legacy = [NineDKeyDefaults legacyDefaultsWithAspect:w / h];
+
     for (NineDKeySpec *spec in [NineDKeyDefaults createWithAspect:w / h]) {
         NineDKeyView *view = [[NineDKeyView alloc] initWithOverlay:self spec:spec];
         view.opacity = _opacity;
@@ -380,9 +532,16 @@ static int NineDVkForModifier(uint8_t modBit) {
         CGFloat fs = spec.size;
         CGFloat sx = 0, sy = 0, ss = 0;
         if ([self loadPositionForId:spec.keyId x:&sx y:&sy size:&ss]) {
-            fx = sx;
-            fy = sy;
-            fs = ss;
+            if (NineDIsLegacyDefault(legacy[@(spec.keyId)], sx, sy, ss)) {
+                // Saved by edit mode (it saves every key) but never moved by hand: the key
+                // takes its current default place (Near / Far moved above Close / Chat)
+                [_prefs removeObjectForKey:NineDPrefKeyForId(spec.keyId)];
+            }
+            else {
+                fx = sx;
+                fy = sy;
+                fs = ss;
+            }
         }
 
         CGFloat size = NineDClamp(round(fs * h), 1, MIN(w, h));
@@ -402,6 +561,9 @@ static int NineDVkForModifier(uint8_t modBit) {
     _editBar = [self createEditBar];
     _editBar.center = CGPointMake(w / 2, h / 2);
     [self addSubview:_editBar];
+    if (_showKeysPill != nil) {
+        [self bringSubviewToFront:_showKeysPill];
+    }
     if (_toast != nil) {
         [self bringSubviewToFront:_toast];
     }
@@ -423,13 +585,155 @@ static int NineDVkForModifier(uint8_t modBit) {
 - (void)applyVisibility {
     // Out of the way while the on-screen keyboard is open
     BOOL on = _shown && !_keyboardOpen;
+    // While the PC's client chooser is up only the "Show keys" pill stays
+    BOOL keysOn = on && !_chooserKeysHidden;
     for (NineDKeyView *view in _views) {
         // Menu keys are forced visible while editing so they can be placed
-        BOOL visible = on && (view.spec.group == NINED_GROUP_ALWAYS || _menuOpen || _editing);
+        BOOL visible = keysOn && (view.spec.group == NINED_GROUP_ALWAYS || _menuOpen || _editing);
         view.hidden = !visible;
     }
-    _editBar.hidden = !(on && _editing);
+    _editBar.hidden = !(keysOn && _editing);
+    [self setShowKeysPillVisible:(on && _chooserKeysHidden)];
     self.hidden = !on;
+}
+
+#pragma mark - Client chooser
+
+- (BOOL)isHiddenForClientChooser {
+    return _chooserKeysHidden;
+}
+
+- (void)setShowKeysPillVisible:(BOOL)visible {
+    if (!visible) {
+        _showKeysPill.hidden = YES;
+        return;
+    }
+    if (_showKeysPill == nil) {
+        NSString *title = NineDText(@"nd_show_keys");
+        UIFont *font = [UIFont boldSystemFontOfSize:14];
+        UIButton *pill = [UIButton buttonWithType:UIButtonTypeCustom];
+        [pill setTitle:title forState:UIControlStateNormal];
+        [pill setTitleColor:NineDColor(NINED_RGB_GOLD, 1.0) forState:UIControlStateNormal];
+        [pill setTitleColor:NineDColor(NINED_RGB_TEXT, 1.0) forState:UIControlStateHighlighted];
+        pill.titleLabel.font = font;
+        pill.backgroundColor = NineDColor(NINED_RGB_RED_DARK, 0.85);
+        pill.layer.borderWidth = 1;
+        pill.layer.borderColor = NineDColor(NINED_RGB_GOLD, 1.0).CGColor;
+        CGSize textSize = [title sizeWithAttributes:@{NSFontAttributeName: font}];
+        CGFloat height = MAX(32.0, ceil(textSize.height) + 14);
+        pill.frame = CGRectMake(0, 0, ceil(textSize.width) + 28, height);
+        pill.layer.cornerRadius = height / 2;
+        pill.accessibilityLabel = title;
+        [pill addTarget:self action:@selector(showKeysTapped:) forControlEvents:UIControlEventTouchUpInside];
+        _showKeysPill = pill;
+        [self addSubview:pill];
+    }
+    [self layoutShowKeysPill];
+    _showKeysPill.hidden = NO;
+    [self bringSubviewToFront:_showKeysPill];
+    if (_toast != nil) {
+        [self bringSubviewToFront:_toast];
+    }
+}
+
+// Top-left corner of the key area (already out of the notch): the launcher keeps its
+// chooser inside 12..88% of the width and 13..87% of the height, so the pill covers nothing
+- (void)layoutShowKeysPill {
+    if (_showKeysPill == nil) {
+        return;
+    }
+    CGRect frame = _showKeysPill.frame;
+    frame.origin = CGPointMake(4, 4);
+    _showKeysPill.frame = frame;
+}
+
+- (void)showKeysTapped:(id)sender {
+    if (_destroyed || !_chooserKeysHidden) {
+        return;
+    }
+    [self haptic];
+    // The chooser may still be open: a Client press now closes it (keys stay), and the
+    // next tap on the stream ends the "open" guess as usual
+    _chooserKeysHidden = NO;
+    [self applyVisibility];
+}
+
+- (void)noteClientSwitchKeySent {
+    if (_destroyed) {
+        return;
+    }
+    NSTimeInterval now = [NSProcessInfo processInfo].systemUptime;
+    if (_lastSwitchKeyTime > 0 && now - _lastSwitchKeyTime < SWITCH_KEY_DEBOUNCE) {
+        // The launcher takes it as the same press
+        return;
+    }
+    _lastSwitchKeyTime = now;
+
+    if (_chooserOpen) {
+        // This press closes the chooser on the PC: the keys stay / come back
+        [self clientChooserClosed];
+        return;
+    }
+
+    // The chooser opens: nothing may stay held on the PC, the keys step aside so taps on
+    // the stream reach the chooser as clicks
+    [self releaseAll];
+    if (_editing) {
+        [self savePositions];
+        _editing = NO;
+        _editTarget = nil;
+        [self setNeedsDisplayForAllKeys];
+    }
+    _chooserOpen = YES;
+    _chooserKeysHidden = YES;
+    _chooserSawStreamTouch = NO;
+    [self clientChooserRestartTimer];
+    [self applyVisibility];
+}
+
+// The launcher closes the chooser 60 s after the last tap: so does this guess
+- (void)clientChooserRestartTimer {
+    NSUInteger token = ++_chooserToken;
+    __weak NineDKeyOverlay *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(CHOOSER_AUTO_CLOSE * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        [weakSelf clientChooserTimerFired:token];
+    });
+}
+
+- (void)clientChooserTimerFired:(NSUInteger)token {
+    if (_destroyed || token != _chooserToken || !_chooserOpen) {
+        return;
+    }
+    [self clientChooserClosed];
+}
+
+- (void)clientChooserClosed {
+    BOOL wasHidden = _chooserKeysHidden;
+    _chooserOpen = NO;
+    _chooserKeysHidden = NO;
+    _chooserSawStreamTouch = NO;
+    _chooserToken++;
+    if (wasHidden) {
+        [self applyVisibility];
+    }
+}
+
+// Stream start / end: whatever the chooser did, the keys are back
+- (void)resetClientChooser {
+    _chooserOpen = NO;
+    _chooserKeysHidden = NO;
+    _chooserSawStreamTouch = NO;
+    _chooserToken++;
+}
+
+- (void)requestClientSwitch {
+    // Nothing may stay pressed on the PC (a latched Ctrl / Alt would also reach the chooser)
+    [self releaseAll];
+    id<NineDKeyOverlayDelegate> delegate = self.delegate;
+    if ([delegate respondsToSelector:@selector(nineDKeyOverlayRequestClientSwitch:)]) {
+        [delegate nineDKeyOverlayRequestClientSwitch:self];
+    }
 }
 
 // The stream's on-screen keyboard opened (keys hide, everything held is let go first:
@@ -464,11 +768,14 @@ static int NineDVkForModifier(uint8_t modBit) {
 
 - (void)show {
     _shown = YES;
+    // A new stream: the client chooser of an earlier one is gone
+    [self resetClientChooser];
     [self applyVisibility];
 }
 
 - (void)hide {
     [self releaseAll];
+    [self resetClientChooser];
     if (_editing) {
         // Leaving the stream ends edit mode; keep the changes
         [self savePositions];
@@ -489,6 +796,9 @@ static int NineDVkForModifier(uint8_t modBit) {
     [self removeKeyViews];
     [_toast removeFromSuperview];
     _toast = nil;
+    [self resetClientChooser];
+    [_showKeysPill removeFromSuperview];
+    _showKeysPill = nil;
     _destroyed = YES;
 }
 
@@ -751,7 +1061,7 @@ static int NineDVkForModifier(uint8_t modBit) {
             [self modifierDown:view];
             break;
         default:
-            // Toggles act on release; the camera pad sends through cameraPad*
+            // Toggles and the Client key act on release; the camera pad sends through cameraPad*
             break;
     }
 }
@@ -796,6 +1106,11 @@ static int NineDVkForModifier(uint8_t modBit) {
         case NineDKeyKindQuit:
             if (wasPressed && !cancelled) {
                 [self requestQuit];
+            }
+            break;
+        case NineDKeyKindClientSwitch:
+            if (wasPressed && !cancelled) {
+                [self requestClientSwitch];
             }
             break;
     }
@@ -1073,9 +1388,75 @@ static int NineDVkForModifier(uint8_t modBit) {
 
 #pragma mark - Camera pad
 
-// The pad only sends while the keys are on screen (not under the keyboard) and not being edited
+// The pad only sends while the keys are on screen (not under the keyboard, not hidden for
+// the client chooser) and not being edited
 - (BOOL)cameraInputAllowed {
-    return !_destroyed && _shown && !_keyboardOpen && !_editing;
+    return !_destroyed && _shown && !_keyboardOpen && !_chooserKeysHidden && !_editing;
+}
+
+// Drift limits in counts for the stream's game frame (see CAMERA_DRIFT_*)
+- (double)cameraDriftLimitX {
+    double scale = 1.0;
+    if (_hostFrameSize.width > 0) {
+        scale = MAX(1.0, MIN(CAMERA_DRIFT_MAX_SCALE_X, _hostFrameSize.width / CAMERA_DRIFT_REF_WIDTH));
+    }
+    return CAMERA_DRIFT_X * scale;
+}
+
+- (double)cameraDriftLimitY {
+    double scale = 1.0;
+    if (_hostFrameSize.height > 0) {
+        scale = MAX(1.0, MIN(CAMERA_DRIFT_MAX_SCALE_Y, _hostFrameSize.height / CAMERA_DRIFT_REF_HEIGHT));
+    }
+    return CAMERA_DRIFT_Y * scale;
+}
+
+// Largest share of a drift limit (or of a path cap) used since the right button went down
+- (double)cameraDriftUsed {
+    double limitX = [self cameraDriftLimitX];
+    double limitY = [self cameraDriftLimitY];
+    double drift = MAX(fabs(_camDriftX) / limitX, fabs(_camDriftY) / limitY);
+    double path = MAX(_camPathX / (limitX * CAMERA_PATH_LIMIT), _camPathY / (limitY * CAMERA_PATH_LIMIT));
+    return MAX(drift, path);
+}
+
+// Forgets the motion that was not sent yet
+- (void)cameraClearMotion {
+    _camPendingX = 0;
+    _camPendingY = 0;
+    _camCarryX = 0;
+    _camCarryY = 0;
+}
+
+- (void)cameraStartLink {
+    if (_camLink != nil || _destroyed) {
+        return;
+    }
+    NineDCameraLinkProxy *proxy = [[NineDCameraLinkProxy alloc] init];
+    proxy.overlay = self;
+    CADisplayLink *link = nil;
+    if (@available(iOS 27.0, *)) {
+        // Same as the video renderer: follow the window scene's display
+        UIWindowScene *windowScene = self.window.windowScene;
+        if (windowScene != nil) {
+            link = [windowScene displayLinkWithTarget:proxy selector:@selector(tick:)];
+        }
+    }
+    if (link == nil) {
+        link = [CADisplayLink displayLinkWithTarget:proxy selector:@selector(tick:)];
+    }
+    // Every frame the screen shows (up to 120 Hz on ProMotion screens), at least 60 Hz
+    link.preferredFrameRateRange = CAFrameRateRangeMake(60, 120, 120);
+    _camLastTick = 0;
+    // Common modes: it keeps firing while a scroll view tracks a finger
+    [link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    _camLink = link;
+}
+
+- (void)cameraStopLink {
+    [_camLink invalidate];
+    _camLink = nil;
+    _camLastTick = 0;
 }
 
 - (void)cameraPadBegan:(NineDKeyView *)view point:(CGPoint)point {
@@ -1089,8 +1470,8 @@ static int NineDVkForModifier(uint8_t modBit) {
     _camState = NineDCameraStateArmed;
     _camDownPoint = point;
     _camLastPoint = point;
-    _camPendingX = 0;
-    _camPendingY = 0;
+    [self cameraClearMotion];
+    _camLastMoveTime = [NSProcessInfo processInfo].systemUptime;
     // Read the setting once per drag (it is changed outside the stream)
     NSInteger speed = (NSInteger)[NineDMobile cameraSpeed];
     if (speed < 0 || speed > 2) {
@@ -1109,6 +1490,9 @@ static int NineDVkForModifier(uint8_t modBit) {
         [self cameraReleaseNow];
         return;
     }
+    if (!CGPointEqualToPoint(point, _camLastPoint)) {
+        _camLastMoveTime = [NSProcessInfo processInfo].systemUptime;
+    }
 
     if (_camState == NineDCameraStateArmed) {
         CGFloat dx = point.x - _camDownPoint.x;
@@ -1117,6 +1501,7 @@ static int NineDVkForModifier(uint8_t modBit) {
             return;
         }
         // A real drag: the movement so far counts too, so the camera follows the finger
+        // (eased in after the press, see CAMERA_CATCHUP_TIME)
         _camPendingX += dx * _camScale;
         _camPendingY += dy * _camScale;
         _camLastPoint = point;
@@ -1132,13 +1517,11 @@ static int NineDVkForModifier(uint8_t modBit) {
     }
 
     // Finger right = camera turns right, finger down = camera tilts down (same as the
-    // mouse on the PC). While parking, the motion waits in _camPending*.
+    // mouse on the PC). Nothing is sent here: the display link sends it once per frame
+    // (cameraTick:). While parking, the motion waits in _camPending*.
     _camPendingX += (point.x - _camLastPoint.x) * _camScale;
     _camPendingY += (point.y - _camLastPoint.y) * _camScale;
     _camLastPoint = point;
-    if (_camState == NineDCameraStateDragging) {
-        [self cameraFlush];
-    }
 }
 
 - (void)cameraPadEnded:(NineDKeyView *)view {
@@ -1153,8 +1536,7 @@ static int NineDVkForModifier(uint8_t modBit) {
         // once it is lifted (nothing was sent yet, the button is up)
         _camState = NineDCameraStateSuspended;
         _camPhaseToken++;
-        _camPendingX = 0;
-        _camPendingY = 0;
+        [self cameraClearMotion];
         return;
     }
     [self cameraParkAndPress];
@@ -1173,6 +1555,7 @@ static int NineDVkForModifier(uint8_t modBit) {
                              (short)lround(CAMERA_PARK_Y * CAMERA_PARK_REF),
                              CAMERA_PARK_REF, CAMERA_PARK_REF);
     _camState = NineDCameraStateParking;
+    [self cameraStartLink];
 
     NSUInteger token = ++_camPhaseToken;
     __weak NineDKeyOverlay *weakSelf = self;
@@ -1198,41 +1581,93 @@ static int NineDVkForModifier(uint8_t modBit) {
     }
     LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_RIGHT);
     _camState = NineDCameraStateDragging;
+    _camDriftX = 0;
+    _camDriftY = 0;
     _camPathX = 0;
     _camPathY = 0;
-    // Motion made while parking
-    [self cameraFlush];
+    // The motion made while parking follows from the next frame on, eased in
+    _camPressTime = [NSProcessInfo processInfo].systemUptime;
+    [self cameraStartLink];
 }
 
-// Sends the whole counts of the pending motion (one packet per touch event), but never
-// more than the cursor may drift; parks again when that limit stops the motion
-- (void)cameraFlush {
-    if (_camState != NineDCameraStateDragging) {
+// One display frame while the pad runs: lets part of the finger motion through the
+// low-pass and sends its whole counts (at most one packet per frame), within the drift
+// limits. Parks again when a limit holds motion back, or early during a pause.
+- (void)cameraTick:(CADisplayLink *)link {
+    if (_destroyed || _camState == NineDCameraStateIdle || _camState == NineDCameraStateArmed ||
+        _camState == NineDCameraStateSuspended) {
+        [self cameraStopLink];
         return;
     }
-    // Whole counts only; the fraction stays for the next move
-    int wantX = (int)_camPendingX;
-    int wantY = (int)_camPendingY;
-    // Room left on each axis: motion back does not give room back (see CAMERA_DRIFT_*)
-    int roomX = MAX(0, CAMERA_DRIFT_X - _camPathX);
-    int roomY = MAX(0, CAMERA_DRIFT_Y - _camPathY);
-    int sendX = NineDClampInt(wantX, -roomX, roomX);
-    int sendY = NineDClampInt(wantY, -roomY, roomY);
-    if (sendX != 0 || sendY != 0) {
-        LiSendMouseMoveEvent((short)sendX, (short)sendY);
-        _camPendingX -= sendX;
-        _camPendingY -= sendY;
-        _camPathX += abs(sendX);
-        _camPathY += abs(sendY);
+    CFTimeInterval now = link.timestamp;
+    CFTimeInterval dt = _camLastTick > 0 ? now - _camLastTick : link.duration;
+    _camLastTick = now;
+    if (_camState != NineDCameraStateDragging) {
+        // Parking / reparking: the motion waits until the button is down
+        return;
     }
-    if (sendX != wantX || sendY != wantY) {
+    if (!(dt > 0) || dt > 0.1) {
+        dt = link.duration > 0 ? link.duration : 1.0 / 60.0;
+    }
+
+    NSTimeInterval uptime = [NSProcessInfo processInfo].systemUptime;
+    double smoothTime = CAMERA_SMOOTH_TIME;
+    NSTimeInterval sincePress = uptime - _camPressTime;
+    if (sincePress >= 0 && sincePress < CAMERA_CATCHUP_WINDOW) {
+        // Just pressed: what waited meanwhile is caught up over a few frames
+        smoothTime = CAMERA_CATCHUP_TIME + (CAMERA_SMOOTH_TIME - CAMERA_CATCHUP_TIME) * (sincePress / CAMERA_CATCHUP_WINDOW);
+    }
+    double alpha = 1.0 - exp(-dt / smoothTime);
+    NineDCameraLetThrough(&_camPendingX, &_camCarryX, alpha);
+    NineDCameraLetThrough(&_camPendingY, &_camCarryY, alpha);
+
+    if (![self cameraSendCarry]) {
         // The cursor went as far as allowed: park it again, the rest follows after
+        [self cameraRepark];
+        return;
+    }
+
+    // The finger rests and a good part of a limit is used: park again now, while the
+    // camera is still anyway, rather than in the middle of the next swipe
+    if (uptime - _camLastMoveTime >= CAMERA_PAUSE_TIME &&
+        fabs(_camPendingX) < CAMERA_TAIL_COUNTS && fabs(_camPendingY) < CAMERA_TAIL_COUNTS &&
+        [self cameraDriftUsed] >= CAMERA_PAUSE_REPARK_PART) {
         [self cameraRepark];
     }
 }
 
+// Sends the whole counts of _camCarry* the drift limits allow (the fraction stays).
+// NO when a limit held some of them back.
+- (BOOL)cameraSendCarry {
+    if (_camState != NineDCameraStateDragging) {
+        return YES;
+    }
+    double limitX = [self cameraDriftLimitX];
+    double limitY = [self cameraDriftLimitY];
+    // Whole counts only (toward zero); the fraction stays for the next frame
+    int wantX = (int)_camCarryX;
+    int wantY = (int)_camCarryY;
+    int sendX = NineDCameraAllowed(wantX, _camDriftX, _camPathX, limitX);
+    int sendY = NineDCameraAllowed(wantY, _camDriftY, _camPathY, limitY);
+    if (sendX != 0 || sendY != 0) {
+        LiSendMouseMoveEvent((short)sendX, (short)sendY);
+        _camCarryX -= sendX;
+        _camCarryY -= sendY;
+        _camDriftX = NineDCameraDriftAfter(_camDriftX, sendX);
+        _camDriftY = NineDCameraDriftAfter(_camDriftY, sendY);
+        _camPathX += abs(sendX);
+        _camPathY += abs(sendY);
+    }
+    return sendX == wantX && sendY == wantY;
+}
+
 // Releases the right button, then (after CAMERA_RELEASE_DELAY) parks and presses again
 - (void)cameraRepark {
+    // What was held back goes through the low-pass again after the new press
+    _camPendingX += _camCarryX;
+    _camPendingY += _camCarryY;
+    _camCarryX = 0;
+    _camCarryY = 0;
     LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_RIGHT);
     _camState = NineDCameraStateReparking;
 
@@ -1255,14 +1690,23 @@ static int NineDVkForModifier(uint8_t modBit) {
     [self cameraParkAndPress];
 }
 
-// Finger lifted or cancelled: lets go of the right button, then puts the cursor back
-// where the stream input last put it (a tap without movement sends nothing at all)
+// Finger lifted or cancelled: sends the last bit of motion, lets go of the right button,
+// then puts the cursor back where the stream input last put it (a tap without movement
+// sends nothing at all)
 - (void)cameraEndDrag {
     NineDCameraState state = _camState;
+    if (state == NineDCameraStateDragging) {
+        // What the low-pass still holds goes out now (within the limits), rounded
+        _camCarryX = round(_camCarryX + _camPendingX);
+        _camCarryY = round(_camCarryY + _camPendingY);
+        _camPendingX = 0;
+        _camPendingY = 0;
+        [self cameraSendCarry];
+    }
     _camState = NineDCameraStateIdle;
     _camPhaseToken++;
-    _camPendingX = 0;
-    _camPendingY = 0;
+    [self cameraClearMotion];
+    [self cameraStopLink];
 
     switch (state) {
         case NineDCameraStateIdle:
@@ -1322,8 +1766,10 @@ static int NineDVkForModifier(uint8_t modBit) {
     _camState = NineDCameraStateIdle;
     _camPhaseToken++;
     _camRestoreToken++;
-    _camPendingX = 0;
-    _camPendingY = 0;
+    [self cameraClearMotion];
+    [self cameraStopLink];
+    _camDriftX = 0;
+    _camDriftY = 0;
     _camPathX = 0;
     _camPathY = 0;
 }
@@ -1335,15 +1781,30 @@ static int NineDVkForModifier(uint8_t modBit) {
 // would land with it held on whatever window the finger touched (bag, quick slots...
 // act on the right button release), and the camera would jump. StreamView posts this
 // before it sends the touch down to the PC, and again when a stream finger is lifted.
+// It also tells the client chooser guess that a tap on the stream ended.
 - (void)streamTouchesChanged:(NSNotification *)note {
     if (_destroyed) {
         return;
     }
-    if ([NineDMobile streamTouchCount] > 0) {
+    NSUInteger count = [NineDMobile streamTouchCount];
+    if (count > 0) {
         [self cameraSuspend];
     }
     else if (_camState == NineDCameraStateSuspended) {
         [self cameraScheduleResume];
+    }
+
+    if (_chooserOpen) {
+        if (count > 0) {
+            // A tap on the chooser: the launcher restarts its 60 s, so does the guess
+            _chooserSawStreamTouch = YES;
+            [self clientChooserRestartTimer];
+        }
+        else if (_chooserSawStreamTouch) {
+            // That tap ended: a card or Back closes the chooser, the keys come back (the
+            // click itself is sent by StreamView right after this)
+            [self clientChooserClosed];
+        }
     }
 }
 
@@ -1370,8 +1831,8 @@ static int NineDVkForModifier(uint8_t modBit) {
     // A cursor restore still waiting from an earlier drag would move the cursor away
     // from under the stream finger
     _camRestoreToken++;
-    _camPendingX = 0;
-    _camPendingY = 0;
+    [self cameraClearMotion];
+    [self cameraStopLink];
 }
 
 // The last stream finger was lifted while the pad finger is still down: park and press
@@ -1396,8 +1857,7 @@ static int NineDVkForModifier(uint8_t modBit) {
         return;
     }
     // (Parks only if the stream is still free, else stays Suspended)
-    _camPendingX = 0;
-    _camPendingY = 0;
+    [self cameraClearMotion];
     [self cameraParkAndPress];
 }
 

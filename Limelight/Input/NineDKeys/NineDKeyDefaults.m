@@ -63,6 +63,9 @@ static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
         @"nd_key_keyboard": @"Keys",
         @"nd_key_fill": @"Fill",
         @"nd_key_exit": @"Exit",
+        @"nd_key_switch": @"Client",
+        // Pill shown while the keys are hidden for the PC's client chooser
+        @"nd_show_keys": @"Show keys",
 
         @"nd_edit_hint": @"Drag a key to move it, drag its corner to resize it",
         @"nd_edit_done": @"Done",
@@ -186,6 +189,9 @@ static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
         @"nd_key_keyboard": @"Phím",
         @"nd_key_fill": @"Đầy màn",
         @"nd_key_exit": @"Kết thúc",
+        @"nd_key_switch": @"Client",
+        // Nút nhỏ hiện lúc các phím ẩn đi cho màn chọn client trên PC
+        @"nd_show_keys": @"Hiện phím",
 
         @"nd_edit_hint": @"Kéo để di chuyển, kéo góc để đổi cỡ",
         @"nd_edit_done": @"Xong",
@@ -341,14 +347,37 @@ NSString *NineDText(NSString *key) {
 }
 
 + (NSArray<NineDKeySpec *> *)createWithAspect:(CGFloat)aspect {
+    return [self createWithAspect:aspect legacy:NO];
+}
+
++ (NSDictionary<NSNumber *, NSArray<NSNumber *> *> *)legacyDefaultsWithAspect:(CGFloat)aspect {
+    NSMutableDictionary<NSNumber *, NSArray<NSNumber *> *> *result = [NSMutableDictionary dictionary];
+    for (NineDKeySpec *spec in [self createWithAspect:aspect legacy:YES]) {
+        result[@(spec.keyId)] = @[@(spec.x), @(spec.y), @(spec.size)];
+    }
+    return result;
+}
+
+// legacy = the first layout (Near / Far right of the Camera pad, no Client key, edit key
+// always at 24%), only used to recognise saved positions that were never moved
++ (NSArray<NineDKeySpec *> *)createWithAspect:(CGFloat)aspect legacy:(BOOL)legacy {
     NSMutableArray<NineDKeySpec *> *list = [NSMutableArray array];
+    CGFloat a = aspect > 0 ? aspect : 16.0 / 9.0;
 
     // Width of an 8%-high key in % of the overlay width, and the column step
     // (design: 4.2%, widened so keys do not overlap on squarish screens)
-    CGFloat keyW = MENU_KEY_SIZE * 100.0 / (aspect > 0 ? aspect : 16.0 / 9.0);
+    CGFloat keyW = MENU_KEY_SIZE * 100.0 / a;
     CGFloat step = MAX(4.2, keyW * 1.1);
+    // Top line from the left: Client, exit, fill, keyboard, edit, menu
+    // (design at 16:9: 4, 9, 14, 19, 24, 29%). On squarish screens (iPad) the steps are
+    // wider, so the whole line moves right until the Client key starts at 1%.
+    CGFloat topStep = MAX(5.0, step);
+    CGFloat editX = EDIT_X;
+    if (!legacy && EDIT_X - 4 * topStep < 1.0) {
+        editX = 1.0 + 4 * topStep;
+    }
     // Design: edit at 24%, menu at 29%, menu keys from 34%. Pushed right when the keys are wider.
-    CGFloat menuToggleX = EDIT_X + MAX(5.0, step);
+    CGFloat menuToggleX = editX + MAX(5.0, step);
     CGFloat menuStartX = MAX(34.0, menuToggleX + step);
     // Columns that fit before the right-hand keys (B / Tab start at 92%)
     NSInteger columns = (NSInteger)floor((MENU_RIGHT_LIMIT - keyW - menuStartX) / step) + 1;
@@ -357,13 +386,28 @@ NSString *NineDText(NSString *key) {
     }
 
     // Always visible keys
-    [list addObject:[self keyWithId:NINED_ID_EDIT labelKey:nil hint:@"✎" vk:0 kind:NineDKeyKindEditToggle group:NINED_GROUP_ALWAYS xPct:EDIT_X yPct:1 sPct:8]];
+    [list addObject:[self keyWithId:NINED_ID_EDIT labelKey:nil hint:@"✎" vk:0 kind:NineDKeyKindEditToggle group:NINED_GROUP_ALWAYS xPct:editX yPct:1 sPct:8]];
     [list addObject:[self keyWithId:NINED_ID_MENU labelKey:nil hint:@"☰" vk:0 kind:NineDKeyKindMenuToggle group:NINED_GROUP_ALWAYS xPct:menuToggleX yPct:1 sPct:8]];
-    [list addObject:[self keyWithId:102 labelKey:@"nd_key_esc" hint:@"Esc" vk:NINED_VK_ESCAPE kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:1 yPct:16 sPct:10]];
-    [list addObject:[self keyWithId:103 labelKey:@"nd_key_chat" hint:@"Enter" vk:NINED_VK_RETURN kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:1 yPct:30 sPct:10]];
-    [list addObject:[self keyWithId:104 labelKey:@"nd_key_camera" hint:@"" vk:0 kind:NineDKeyKindCameraStick group:NINED_GROUP_ALWAYS xPct:1 yPct:46 sPct:26]];
-    [list addObject:[self keyWithId:105 labelKey:@"nd_key_zoom_in" hint:@"Home" vk:NINED_VK_HOME kind:NineDKeyKindHold group:NINED_GROUP_ALWAYS xPct:14 yPct:46 sPct:8]];
-    [list addObject:[self keyWithId:106 labelKey:@"nd_key_zoom_out" hint:@"End" vk:NINED_VK_END kind:NineDKeyKindHold group:NINED_GROUP_ALWAYS xPct:14 yPct:64 sPct:8]];
+    if (legacy) {
+        // First layout: Close, Chat and the Camera pad down the left edge, Near / Far
+        // right of the pad
+        [list addObject:[self keyWithId:NINED_ID_ESC labelKey:@"nd_key_esc" hint:@"Esc" vk:NINED_VK_ESCAPE kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:1 yPct:16 sPct:10]];
+        [list addObject:[self keyWithId:NINED_ID_CHAT labelKey:@"nd_key_chat" hint:@"Enter" vk:NINED_VK_RETURN kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:1 yPct:30 sPct:10]];
+        [list addObject:[self keyWithId:NINED_ID_CAMERA labelKey:@"nd_key_camera" hint:@"" vk:0 kind:NineDKeyKindCameraStick group:NINED_GROUP_ALWAYS xPct:1 yPct:46 sPct:26]];
+        [list addObject:[self keyWithId:NINED_ID_ZOOM_IN labelKey:@"nd_key_zoom_in" hint:@"Home" vk:NINED_VK_HOME kind:NineDKeyKindHold group:NINED_GROUP_ALWAYS xPct:14 yPct:46 sPct:8]];
+        [list addObject:[self keyWithId:NINED_ID_ZOOM_OUT labelKey:@"nd_key_zoom_out" hint:@"End" vk:NINED_VK_END kind:NineDKeyKindHold group:NINED_GROUP_ALWAYS xPct:14 yPct:64 sPct:8]];
+    }
+    else {
+        // Left column, top to bottom (user 14/12): Near, Far right above Close and Chat,
+        // then the Camera pad. Starts under the top line (1..9%), 1-1.5% gaps, the pad
+        // ends at 78.5%. Near / Far (8%) are centered on the 10% keys.
+        CGFloat smallX = 1.0 + (10.0 - 8.0) / 2.0 / a;
+        [list addObject:[self keyWithId:NINED_ID_ZOOM_IN labelKey:@"nd_key_zoom_in" hint:@"Home" vk:NINED_VK_HOME kind:NineDKeyKindHold group:NINED_GROUP_ALWAYS xPct:smallX yPct:11 sPct:8]];
+        [list addObject:[self keyWithId:NINED_ID_ZOOM_OUT labelKey:@"nd_key_zoom_out" hint:@"End" vk:NINED_VK_END kind:NineDKeyKindHold group:NINED_GROUP_ALWAYS xPct:smallX yPct:20 sPct:8]];
+        [list addObject:[self keyWithId:NINED_ID_ESC labelKey:@"nd_key_esc" hint:@"Esc" vk:NINED_VK_ESCAPE kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:1 yPct:29 sPct:10]];
+        [list addObject:[self keyWithId:NINED_ID_CHAT labelKey:@"nd_key_chat" hint:@"Enter" vk:NINED_VK_RETURN kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:1 yPct:40.5 sPct:10]];
+        [list addObject:[self keyWithId:NINED_ID_CAMERA labelKey:@"nd_key_camera" hint:@"" vk:0 kind:NineDKeyKindCameraStick group:NINED_GROUP_ALWAYS xPct:1 yPct:52.5 sPct:26]];
+    }
     [list addObject:[self keyWithId:110 labelKey:@"nd_key_pickup" hint:@"Space" vk:NINED_VK_SPACE kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:88 yPct:72 sPct:16]];
     [list addObject:[self keyWithId:111 labelKey:@"nd_key_attack" hint:@"A" vk:0x41 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:80 yPct:82 sPct:13]];
     [list addObject:[self keyWithId:112 labelKey:nil hint:@"1" vk:0x31 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:73 yPct:84 sPct:11]];
@@ -376,11 +420,15 @@ NSString *NineDText(NSString *key) {
     [list addObject:[self modWithId:119 labelKey:@"nd_key_qinggong" hint:@"Alt" vk:NINED_VK_LMENU modBit:MODIFIER_ALT xPct:66 yPct:74 sPct:9]];
     [list addObject:[self keyWithId:120 labelKey:@"nd_key_auto" hint:@"B" vk:0x42 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:92 yPct:18 sPct:10]];
 
-    // Keyboard / fill / quit, left of the edit key on the top line (19%, 14%, 9% at 16:9)
-    CGFloat topStep = MAX(5.0, step);
-    [list addObject:[self keyWithId:NINED_ID_KEYBOARD labelKey:@"nd_key_keyboard" hint:@"⌨" vk:0 kind:NineDKeyKindKeyboardToggle group:NINED_GROUP_ALWAYS xPct:EDIT_X - topStep yPct:1 sPct:8]];
-    [list addObject:[self keyWithId:NINED_ID_FILL labelKey:@"nd_key_fill" hint:@"⛶" vk:0 kind:NineDKeyKindFillToggle group:NINED_GROUP_ALWAYS xPct:EDIT_X - 2 * topStep yPct:1 sPct:8]];
-    [list addObject:[self keyWithId:NINED_ID_EXIT labelKey:@"nd_key_exit" hint:@"⏻" vk:0 kind:NineDKeyKindQuit group:NINED_GROUP_ALWAYS xPct:EDIT_X - 3 * topStep yPct:1 sPct:8]];
+    // Keyboard / fill / quit / Client, left of the edit key on the top line
+    // (19%, 14%, 9%, 4% at 16:9)
+    [list addObject:[self keyWithId:NINED_ID_KEYBOARD labelKey:@"nd_key_keyboard" hint:@"⌨" vk:0 kind:NineDKeyKindKeyboardToggle group:NINED_GROUP_ALWAYS xPct:editX - topStep yPct:1 sPct:8]];
+    [list addObject:[self keyWithId:NINED_ID_FILL labelKey:@"nd_key_fill" hint:@"⛶" vk:0 kind:NineDKeyKindFillToggle group:NINED_GROUP_ALWAYS xPct:editX - 2 * topStep yPct:1 sPct:8]];
+    [list addObject:[self keyWithId:NINED_ID_EXIT labelKey:@"nd_key_exit" hint:@"⏻" vk:0 kind:NineDKeyKindQuit group:NINED_GROUP_ALWAYS xPct:editX - 3 * topStep yPct:1 sPct:8]];
+    if (!legacy) {
+        // "Switch / open client" (F24 to the launcher), next to the other system keys
+        [list addObject:[self keyWithId:NINED_ID_SWITCH labelKey:@"nd_key_switch" hint:@"⧉" vk:0 kind:NineDKeyKindClientSwitch group:NINED_GROUP_ALWAYS xPct:editX - 4 * topStep yPct:1 sPct:8]];
+    }
 
     // Menu keys (group 1), x = menuStartX + i * step
     NSArray<NSString *> *row1Labels = @[@"nd_key_bag", @"nd_key_character", @"nd_key_skills", @"nd_key_mastery",

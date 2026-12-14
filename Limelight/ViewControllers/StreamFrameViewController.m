@@ -275,6 +275,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     if ([NineDKeyOverlay isEnabled]) {
         _nineDOverlay = [[NineDKeyOverlay alloc] initWithFrame:self.view.bounds];
         _nineDOverlay.delegate = self;
+        // The Camera pad's cursor drift limit follows the game frame size
+        _nineDOverlay.hostFrameSize = CGSizeMake(self.streamConfig.width, self.streamConfig.height);
         [self.view addSubview:_nineDOverlay];
     }
 #endif
@@ -910,9 +912,24 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 
 #pragma mark - 9D Mobile key actions
 
-// Keyboard key (id 121): same as the three-finger tap
+// Keyboard key (id 121): same as the three-finger tap. Run on the next turn of the main
+// loop, not inside the key's touch-up: opening the keyboard hides the 9D keys (the key
+// that is still delivering its touch among them), and that must not happen in the middle
+// of the text field becoming first responder.
 - (void)nineDKeyOverlayToggleKeyboard:(NineDKeyOverlay *)overlay {
-    [_streamView toggleKeyboard];
+    StreamView *streamView = _streamView;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [streamView toggleKeyboard];
+    });
+}
+
+// Client key (id 124): same as "Switch / open client" in the in-stream menu
+- (void)nineDKeyOverlayRequestClientSwitch:(NineDKeyOverlay *)overlay {
+    if (self.presentedViewController != nil) {
+        // A dialog is up (it owns the screen)
+        return;
+    }
+    [self nineDSendClientSwitchKey];
 }
 
 // Fill key (id 122): crop-to-fill on / off for this stream ("Fit the phone screen" only;
@@ -994,6 +1011,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         // Harmless if the stream has stopped meanwhile (moonlight-common-c ignores it)
         LiSendKeyboardEvent(kNineDSwitchKey, KEY_ACTION_UP, 0);
     });
+    // The chooser opens (or closes) on the PC: the 9D keys step aside so taps reach it
+    // (and come back after the next tap on the stream, or with the "Show keys" pill)
+    [_nineDOverlay noteClientSwitchKeySent];
 }
 
 // Stops the stream, then asks the PC to close the game (/cancel) off the main thread

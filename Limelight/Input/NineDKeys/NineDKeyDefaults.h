@@ -38,6 +38,13 @@
 #define NINED_ID_KEYBOARD 121
 #define NINED_ID_FILL 122
 #define NINED_ID_EXIT 123
+#define NINED_ID_SWITCH 124
+// Left column (moved by the 2nd layout: Near / Far above Close / Chat)
+#define NINED_ID_ESC 102
+#define NINED_ID_CHAT 103
+#define NINED_ID_CAMERA 104
+#define NINED_ID_ZOOM_IN 105
+#define NINED_ID_ZOOM_OUT 106
 
 // 9D theme colors (0xRRGGBB)
 #define NINED_RGB_RED 0x8E1B1B
@@ -59,6 +66,12 @@ FOUNDATION_EXPORT NSString *NineDText(NSString *key);
 // aspect = overlay width / height, used to space the menu rows so keys do
 // not overlap on wide or squarish screens
 + (NSArray<NineDKeySpec *> *)createWithAspect:(CGFloat)aspect;
+
+// Default {x, y, size} of the keys whose place changed since the first layout, as the
+// FIRST layout had them (same fractions as NineDKeySpec), by key id. A saved position
+// equal to one of these was never moved by hand (edit mode saves every key), so the
+// overlay drops it and the key goes to its new default place.
++ (NSDictionary<NSNumber *, NSArray<NSNumber *> *> *)legacyDefaultsWithAspect:(CGFloat)aspect;
 
 @end
 

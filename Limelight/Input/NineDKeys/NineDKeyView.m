@@ -47,6 +47,10 @@ static CGFloat NineDCenteredBaseline(UIFont *font, CGFloat cy) {
 
         self.isAccessibilityElement = YES;
         self.accessibilityLabel = spec.label != nil ? spec.label : spec.hint;
+        if (spec.kind == NineDKeyKindClientSwitch) {
+            // The short "Client" label says little on its own
+            self.accessibilityLabel = NineDText(@"nd_quit_switch");
+        }
         self.accessibilityTraits = UIAccessibilityTraitButton;
     }
     return self;

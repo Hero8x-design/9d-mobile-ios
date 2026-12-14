@@ -26,6 +26,9 @@
 - (void)nineDKeyOverlayToggleFill:(NineDKeyOverlay *)overlay;
 // Exit key (id 123): open the quit / leave dialog. All keys are released before this is called.
 - (void)nineDKeyOverlayRequestQuit:(NineDKeyOverlay *)overlay;
+// Client key (id 124): send F24 to the 9D launcher (client chooser). All keys are released
+// before this is called. The receiver calls -noteClientSwitchKeySent once F24 is sent.
+- (void)nineDKeyOverlayRequestClientSwitch:(NineDKeyOverlay *)overlay;
 @end
 
 // Name of the NSUserDefaults suite of the key layout (like the Android "OSC_9D" prefs)
@@ -59,6 +62,22 @@ FOUNDATION_EXPORT NSString *const NineDKeyLayoutSuiteName;
 - (void)releaseAll;
 // Releases everything and stops all work (call before dropping the overlay)
 - (void)destroy;
+
+// Game frame size of the stream in PC pixels (streamConfig width x height); the camera
+// pad's cursor drift limit grows with it. Zero = unknown (smallest frame assumed).
+@property (nonatomic) CGSize hostFrameSize;
+
+// F24 (client chooser key) was just sent to the PC, by the Client key or the in-stream
+// menu. The launcher opens its client chooser (or closes it when it is open), and the
+// phone cannot see which: the keys hide (all game keys and the Camera pad, so taps on
+// the stream reach the chooser as mouse clicks) when the chooser is believed closed, and
+// a small "Show keys" pill stays on screen. The keys come back after the next tap on the
+// stream ends (tapping a card or Back closes the chooser), with the pill, when no tap
+// came for about as long as the launcher waits (60 s), when F24 is sent again while the
+// chooser is believed open, and when the stream ends or restarts.
+- (void)noteClientSwitchKeySent;
+// YES while the keys are hidden for the client chooser
+@property (nonatomic, readonly, getter=isHiddenForClientChooser) BOOL hiddenForClientChooser;
 
 // ---- Used by NineDKeyView only ----
 - (void)keyViewDown:(NineDKeyView *)view;

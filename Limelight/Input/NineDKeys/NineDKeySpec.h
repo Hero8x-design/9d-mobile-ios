@@ -32,6 +32,9 @@ typedef NS_ENUM(NSInteger, NineDKeyKind) {
     NineDKeyKindFillToggle,
     // Opens the quit / leave dialog
     NineDKeyKindQuit,
+    // "Switch / open client": sends F24 to the 9D launcher on the PC, which opens (or
+    // closes) its client chooser (9D-build\tools\launcher\MOBILE-CLIENT-SWITCH.md)
+    NineDKeyKindClientSwitch,
 };
 
 // Keys of this group are always shown
