@@ -23,7 +23,7 @@ static NSString *const PREF_MENU_OPEN = @"menu_open";
 // Revision of the default layout the saved positions were last brought in line with
 static NSString *const PREF_LAYOUT_REV = @"layout_rev";
 // 2 = Near / Far above Close / Chat, Client key on the top line (14/12)
-// 3 = no Pick up key, Attack in the corner, 1..5 in an arc around it (15/12)
+// 3 = no Pick up key, Attack with 1..5 / 6..0 in rings around it, 6..0 out of the menu (15/12)
 static const NSInteger LAYOUT_REV = 3;
 // Settings in the standard NSUserDefaults (same names as the Android preferences)
 static NSString *const PREF_SHOW_KEYS = @"checkbox_show_9d_keys";
@@ -223,8 +223,11 @@ static void NineDRemoveSavedPositions(NSUserDefaults *prefs) {
     for (NineDKeySpec *spec in [NineDKeyDefaults createWithAspect:16.0 / 9.0]) {
         [prefs removeObjectForKey:NineDPrefKeyForId(spec.keyId)];
     }
-    // Keys of older layouts that are gone
+    // Keys of older layouts that are gone (Pick up, menu row 3 keys 6..0)
     [prefs removeObjectForKey:NineDPrefKeyForId(NINED_ID_PICKUP_OLD)];
+    for (NSInteger keyId = NINED_ID_MENU_ROW3_OLD; keyId < NINED_ID_MENU_ROW3_KEEP; keyId++) {
+        [prefs removeObjectForKey:NineDPrefKeyForId(keyId)];
+    }
 }
 
 // YES when a saved {x, y, size} is the first layout's default of that key ({x, y, size}
@@ -750,8 +753,8 @@ static int NineDCameraParkDirection(double x, double y) {
         }
     }
     if (savedRev < 3) {
-        // Layout 3 (user 15/12): the Pick up key is gone, Attack takes the big corner key
-        // and 1..5 / Ctrl / Alt move around it. Those keys take their new default places
+        // Layout 3 (user 15/12): the Pick up key is gone, Attack is the big key with 1..5 /
+        // 6..0 in rings around it and Ctrl / Alt beside. Those keys take their new default places
         // once; a note says so if one of them had been moved by hand.
         NSMutableDictionary<NSNumber *, NSValue *> *revision3 = [NSMutableDictionary dictionary];
         for (NineDKeySpec *spec in [NineDKeyDefaults createWithAspect:box.width / box.height revision:3]) {
@@ -774,6 +777,11 @@ static int NineDCameraParkDirection(double x, double y) {
                 }
             }
             [_prefs removeObjectForKey:NineDPrefKeyForId(keyId.integerValue)];
+        }
+        // 6..0 left menu row 3 for the outer ring: ` and F2 take the first places of the
+        // shorter row (menu keys, no note)
+        for (NSInteger keyId = NINED_ID_MENU_ROW3_OLD; keyId <= NINED_ID_MENU_ROW3_KEEP + 1; keyId++) {
+            [_prefs removeObjectForKey:NineDPrefKeyForId(keyId)];
         }
         if (handMoved) {
             _layoutNoteKey = @"nd_layout_right_moved";

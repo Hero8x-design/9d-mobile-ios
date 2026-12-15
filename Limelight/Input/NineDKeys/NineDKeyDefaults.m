@@ -24,17 +24,22 @@ static const CGFloat MENU_LINE_STEP = 10.0;
 static const CGFloat MENU_RIGHT_LIMIT = 91.0;
 
 // Right-hand cluster from layout 4, in units of the overlay (box) height: Attack center
-// distance from the right edge and from the top, its size, the arc radius / first angle /
-// angle step of 1..5, and the Ctrl / Alt column (same values as Android)
-static const CGFloat ATTACK_RIGHT = 0.16;
-static const CGFloat ATTACK_Y = 0.84;
-static const CGFloat ATTACK_SIZE = 0.17;
-static const CGFloat SKILL_SIZE = 0.11;
-static const CGFloat ARC_RADIUS = 0.31;
-static const CGFloat ARC_FIRST_DEG = 190.0;
-static const CGFloat ARC_STEP_DEG = 25.0;
+// distance from the right edge and from the top, its size, the skill key size, the inner
+// ring (1..5) and outer ring (6..0) radius / first angle / angle step (angles
+// counter-clockwise from "right", the keys go clockwise), and the Ctrl / Alt column
+// (same values as Android)
+static const CGFloat ATTACK_RIGHT = 0.22;
+static const CGFloat ATTACK_Y = 0.78;
+static const CGFloat ATTACK_SIZE = 0.15;
+static const CGFloat SKILL_SIZE = 0.10;
+static const CGFloat INNER_RADIUS = 0.16;
+static const CGFloat INNER_FIRST_DEG = 225.0;
+static const CGFloat INNER_STEP_DEG = 45.0;
+static const CGFloat OUTER_RADIUS = 0.285;
+static const CGFloat OUTER_FIRST_DEG = 207.0;
+static const CGFloat OUTER_STEP_DEG = 36.0;
 static const CGFloat MOD_SIZE = 0.09;
-static const CGFloat MOD_RIGHT = 0.595;
+static const CGFloat MOD_RIGHT = 0.63;
 
 UIColor *NineDColor(uint32_t rgb, CGFloat alpha) {
     return [UIColor colorWithRed:((rgb >> 16) & 0xFF) / 255.0
@@ -473,7 +478,8 @@ BOOL NineDIsPad(void) {
     if (keyId >= NINED_ID_ESC && keyId <= NINED_ID_ZOOM_OUT) {
         return NineDKeyCornerBottomLeft;
     }
-    if (keyId >= 110 && keyId <= 120) {
+    if ((keyId >= 110 && keyId <= 120) ||
+        (keyId >= NINED_ID_OUTER_RING && keyId < NINED_ID_OUTER_RING + 5)) {
         return NineDKeyCornerBottomRight;
     }
     return NineDKeyCornerTopLeft;
@@ -540,10 +546,10 @@ BOOL NineDIsPad(void) {
         return 100.0 - (100.0 - x) * rs;
     };
     if (revision >= 4) {
-        // Layout 4 (user 15/12): no Pick up key any more, Attack is the big corner key and
-        // 1..5 make an arc around it from lower left (1) to straight above it (5); Ctrl / Alt
-        // stand left of 1 / 2. Distances are in units of the height so the arc stays round on
-        // any screen shape. Tab and B keep their places.
+        // Layout 4 (user 15/12): no Pick up key any more. Attack is the big key, 1..5 make a
+        // ring close around it from lower left (1) over the top to upper right (5), 6..0 an
+        // outer ring the same way; Ctrl / Alt stand left of 6 / 7. Distances are in units of
+        // the height so the rings stay round on any screen shape. Tab and B keep their places.
         // Left edge (% of the width) of a key whose center is "right" heights from the right edge
         CGFloat (^cx)(CGFloat, CGFloat) = ^CGFloat(CGFloat right, CGFloat size) {
             return 100.0 - (right + size / 2.0) * 100.0 / a;
@@ -554,21 +560,30 @@ BOOL NineDIsPad(void) {
         };
         [list addObject:[self keyWithId:111 labelKey:@"nd_key_attack" hint:@"A" vk:0x41 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS
                                    xPct:cx(ATTACK_RIGHT, ATTACK_SIZE) yPct:cy(ATTACK_Y, ATTACK_SIZE) sPct:ATTACK_SIZE * 100.0]];
-        for (NSInteger i = 0; i < 5; i++) {
-            CGFloat rad = (ARC_FIRST_DEG - ARC_STEP_DEG * (CGFloat)i) * M_PI / 180.0;
-            CGFloat right = ATTACK_RIGHT - ARC_RADIUS * cos(rad);
-            CGFloat y = ATTACK_Y - ARC_RADIUS * sin(rad);
-            [list addObject:[self keyWithId:112 + i labelKey:nil hint:[NSString stringWithFormat:@"%ld", (long)(i + 1)]
-                                         vk:0x31 + (int)i kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS
+        // One skill key on a ring around Attack ("deg" counter-clockwise from "right")
+        void (^ringKey)(NSInteger, NSInteger, CGFloat, CGFloat) = ^(NSInteger keyId, NSInteger digit, CGFloat radius, CGFloat deg) {
+            CGFloat rad = deg * M_PI / 180.0;
+            CGFloat right = ATTACK_RIGHT - radius * cos(rad);
+            CGFloat y = ATTACK_Y - radius * sin(rad);
+            [list addObject:[self keyWithId:keyId labelKey:nil hint:[NSString stringWithFormat:@"%ld", (long)digit]
+                                         vk:0x30 + (int)digit kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS
                                        xPct:cx(right, SKILL_SIZE) yPct:cy(y, SKILL_SIZE) sPct:SKILL_SIZE * 100.0]];
+        };
+        for (NSInteger i = 0; i < 5; i++) {
+            // Inner ring: keys 1..5
+            ringKey(112 + i, i + 1, INNER_RADIUS, INNER_FIRST_DEG - INNER_STEP_DEG * (CGFloat)i);
         }
-        CGFloat y1 = ATTACK_Y - ARC_RADIUS * sin(ARC_FIRST_DEG * M_PI / 180.0);
-        CGFloat y2 = ATTACK_Y - ARC_RADIUS * sin((ARC_FIRST_DEG - ARC_STEP_DEG) * M_PI / 180.0);
+        for (NSInteger i = 0; i < 5; i++) {
+            // Outer ring: keys 6, 7, 8, 9, 0
+            ringKey(NINED_ID_OUTER_RING + i, (i + 6) % 10, OUTER_RADIUS, OUTER_FIRST_DEG - OUTER_STEP_DEG * (CGFloat)i);
+        }
+        CGFloat y6 = ATTACK_Y - OUTER_RADIUS * sin(OUTER_FIRST_DEG * M_PI / 180.0);
+        CGFloat y7 = ATTACK_Y - OUTER_RADIUS * sin((OUTER_FIRST_DEG - OUTER_STEP_DEG) * M_PI / 180.0);
         [list addObject:[self keyWithId:117 labelKey:@"nd_key_pk_mode" hint:@"Tab" vk:NINED_VK_TAB kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(92) yPct:34 sPct:10]];
         [list addObject:[self modWithId:118 labelKey:nil hint:@"Ctrl" vk:NINED_VK_LCONTROL modBit:MODIFIER_CTRL
-                                   xPct:cx(MOD_RIGHT, MOD_SIZE) yPct:cy(y1, MOD_SIZE) sPct:MOD_SIZE * 100.0]];
+                                   xPct:cx(MOD_RIGHT, MOD_SIZE) yPct:cy(y6, MOD_SIZE) sPct:MOD_SIZE * 100.0]];
         [list addObject:[self modWithId:119 labelKey:@"nd_key_qinggong" hint:@"Alt" vk:NINED_VK_LMENU modBit:MODIFIER_ALT
-                                   xPct:cx(MOD_RIGHT, MOD_SIZE) yPct:cy(y2, MOD_SIZE) sPct:MOD_SIZE * 100.0]];
+                                   xPct:cx(MOD_RIGHT, MOD_SIZE) yPct:cy(y7, MOD_SIZE) sPct:MOD_SIZE * 100.0]];
     }
     else {
         [list addObject:[self keyWithId:110 labelKey:@"nd_key_pickup" hint:@"Space" vk:NINED_VK_SPACE kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(88) yPct:72 sPct:16]];
@@ -607,9 +622,17 @@ BOOL NineDIsPad(void) {
     NSArray<NSNumber *> *row2Vks = @[@(0x4B), @(NINED_VK_OEM_6), @(0x4A), @(0x50), @(0x57), @(0x45), @(0x54), @(0x56), @(NINED_VK_F5), @(NINED_VK_F12)];
     NSArray<NSString *> *row2Hints = @[@"K", @"]", @"J", @"P", @"W", @"E", @"T", @"V", @"F5", @"F12"];
 
+    // Row 3: before layout 4 it had 6, 7, 8, 9, 0 (ids 150..154). From layout 4 those are
+    // on the outer ring, so only ` and F2 are left (ids 155, 156 as before); the shorter
+    // menu also keeps its last line clear of the rings on squarish screens.
     NSArray<NSString *> *row3Labels = @[@"", @"", @"", @"", @"", @"nd_key_bar_swap", @""];
     NSArray<NSNumber *> *row3Vks = @[@(0x36), @(0x37), @(0x38), @(0x39), @(0x30), @(NINED_VK_OEM_3), @(NINED_VK_F2)];
     NSArray<NSString *> *row3Hints = @[@"6", @"7", @"8", @"9", @"0", @"`", @"F2"];
+    if (revision >= 4) {
+        row3Labels = @[@"nd_key_bar_swap", @""];
+        row3Vks = @[@(NINED_VK_OEM_3), @(NINED_VK_F2)];
+        row3Hints = @[@"`", @"F2"];
+    }
 
     // Ids stay 130.. in the same order whatever the wrapping (saved positions use them)
     NSInteger nextId = 130;
@@ -618,6 +641,9 @@ BOOL NineDIsPad(void) {
             startX:menuStartX step:step columns:columns];
     [self addRowTo:list nextId:&nextId nextLine:&nextLine labelKeys:row2Labels vks:row2Vks hints:row2Hints
             startX:menuStartX step:step columns:columns];
+    if (revision >= 4) {
+        nextId = NINED_ID_MENU_ROW3_KEEP;
+    }
     [self addRowTo:list nextId:&nextId nextLine:&nextLine labelKeys:row3Labels vks:row3Vks hints:row3Hints
             startX:menuStartX step:step columns:columns];
 
