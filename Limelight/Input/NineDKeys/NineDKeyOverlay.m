@@ -23,7 +23,8 @@ static NSString *const PREF_MENU_OPEN = @"menu_open";
 // Revision of the default layout the saved positions were last brought in line with
 static NSString *const PREF_LAYOUT_REV = @"layout_rev";
 // 2 = Near / Far above Close / Chat, Client key on the top line (14/12)
-static const NSInteger LAYOUT_REV = 2;
+// 3 = no Pick up key, Attack in the corner, 1..5 in an arc around it (15/12)
+static const NSInteger LAYOUT_REV = 3;
 // Settings in the standard NSUserDefaults (same names as the Android preferences)
 static NSString *const PREF_SHOW_KEYS = @"checkbox_show_9d_keys";
 static NSString *const PREF_OPACITY = @"seekbar_9d_keys_opacity";
@@ -222,6 +223,8 @@ static void NineDRemoveSavedPositions(NSUserDefaults *prefs) {
     for (NineDKeySpec *spec in [NineDKeyDefaults createWithAspect:16.0 / 9.0]) {
         [prefs removeObjectForKey:NineDPrefKeyForId(spec.keyId)];
     }
+    // Keys of older layouts that are gone
+    [prefs removeObjectForKey:NineDPrefKeyForId(NINED_ID_PICKUP_OLD)];
 }
 
 // YES when a saved {x, y, size} is the first layout's default of that key ({x, y, size}
@@ -424,8 +427,9 @@ static int NineDCameraParkDirection(double x, double y) {
     NSUInteger _resizeToken;
     // iPad: where the system keyboard is, in screen coordinates (CGRectNull = none / unknown)
     CGRect _keyboardScreenFrame;
-    // The layout 2 move replaced hand-placed left column keys: say so once they show
-    BOOL _layoutNotePending;
+    // A layout move replaced hand-placed keys: text key of the note to show once they show
+    // (nil = none)
+    NSString *_layoutNoteKey;
 
     // Edit mode
     __weak NineDKeyView *_editTarget;
@@ -718,7 +722,15 @@ static int NineDCameraParkDirection(double x, double y) {
     // Where the keys were by default in the first layout (see legacyDefaultsWithAspect)
     NSDictionary<NSNumber *, NSArray<NSNumber *> *> *legacy = [NineDKeyDefaults legacyDefaultsWithAspect:w / h];
 
-    if ([_prefs integerForKey:PREF_LAYOUT_REV] < LAYOUT_REV) {
+    // Where layout 2 put the keys on this overlay (before the layout box and the iPad
+    // right-hand key spacing; the same places as now on phones)
+    NSMutableDictionary<NSNumber *, NSValue *> *revision2 = [NSMutableDictionary dictionary];
+    for (NineDKeySpec *spec in [NineDKeyDefaults createWithAspect:w / h revision:2]) {
+        revision2[@(spec.keyId)] = [NSValue valueWithCGRect:NineDRevision2KeyFrame(spec, w, h)];
+    }
+
+    NSInteger savedRev = [_prefs integerForKey:PREF_LAYOUT_REV];
+    if (savedRev < 2) {
         // Layout 2 (user 14/12): Near / Far go right above Close / Chat. The left column
         // takes its new default places once, wherever it was saved before. If one of
         // those keys had been moved by hand, a short note says why it moved.
@@ -733,17 +745,42 @@ static int NineDCameraParkDirection(double x, double y) {
             }
             [_prefs removeObjectForKey:NineDPrefKeyForId(keyId.integerValue)];
         }
-        [_prefs setInteger:LAYOUT_REV forKey:PREF_LAYOUT_REV];
         if (handMoved) {
-            _layoutNotePending = YES;
+            _layoutNoteKey = @"nd_layout_left_moved";
         }
     }
-
-    // Where layout 2 put the keys on this overlay (before the layout box and the iPad
-    // right-hand key spacing; the same places as now on phones)
-    NSMutableDictionary<NSNumber *, NSValue *> *revision2 = [NSMutableDictionary dictionary];
-    for (NineDKeySpec *spec in [NineDKeyDefaults createWithAspect:w / h revision:2]) {
-        revision2[@(spec.keyId)] = [NSValue valueWithCGRect:NineDRevision2KeyFrame(spec, w, h)];
+    if (savedRev < 3) {
+        // Layout 3 (user 15/12): the Pick up key is gone, Attack takes the big corner key
+        // and 1..5 / Ctrl / Alt move around it. Those keys take their new default places
+        // once; a note says so if one of them had been moved by hand.
+        NSMutableDictionary<NSNumber *, NSValue *> *revision3 = [NSMutableDictionary dictionary];
+        for (NineDKeySpec *spec in [NineDKeyDefaults createWithAspect:box.width / box.height revision:3]) {
+            revision3[@(spec.keyId)] = [NSValue valueWithCGRect:NineDDefaultKeyFrame(spec, w, h, box)];
+        }
+        NSArray<NSNumber *> *moved = @[@(NINED_ID_PICKUP_OLD), @(NINED_ID_ATTACK), @112, @113, @114,
+                                       @115, @116, @118, @119];
+        BOOL handMoved = NO;
+        for (NSNumber *keyId in moved) {
+            CGFloat ox = 0, oy = 0, os = 0;
+            if ([self loadPositionForId:keyId.integerValue x:&ox y:&oy size:&os]) {
+                NSValue *frame2 = revision2[keyId];
+                NSValue *frame3 = revision3[keyId];
+                BOOL untouched = NineDIsLegacyDefault(legacy[keyId], ox, oy, os) ||
+                    (frame2 != nil && NineDSavedMatchesFrame(ox, oy, os, frame2.CGRectValue, w, h, h)) ||
+                    (frame3 != nil && NineDSavedMatchesFrame(ox, oy, os, frame3.CGRectValue, w, h, box.height));
+                // The Pick up key is gone: moving it by hand is no reason for a note
+                if (!untouched && keyId.integerValue != NINED_ID_PICKUP_OLD) {
+                    handMoved = YES;
+                }
+            }
+            [_prefs removeObjectForKey:NineDPrefKeyForId(keyId.integerValue)];
+        }
+        if (handMoved) {
+            _layoutNoteKey = @"nd_layout_right_moved";
+        }
+    }
+    if (savedRev < LAYOUT_REV) {
+        [_prefs setInteger:LAYOUT_REV forKey:PREF_LAYOUT_REV];
     }
 
     for (NineDKeySpec *spec in [NineDKeyDefaults createWithAspect:box.width / box.height]) {
@@ -796,13 +833,14 @@ static int NineDCameraParkDirection(double x, double y) {
     [self showLayoutNoteIfPending];
 }
 
-// The one-time "left column rearranged" note, once the keys are on screen
+// The one-time "keys rearranged" note, once the keys are on screen
 - (void)showLayoutNoteIfPending {
-    if (!_layoutNotePending || !_shown || _destroyed || _builtSize.width <= 0) {
+    if (_layoutNoteKey == nil || !_shown || _destroyed || _builtSize.width <= 0) {
         return;
     }
-    _layoutNotePending = NO;
-    [self showToast:NineDText(@"nd_layout_left_moved")];
+    NSString *key = _layoutNoteKey;
+    _layoutNoteKey = nil;
+    [self showToast:NineDText(key)];
 }
 
 - (void)removeKeyViews {

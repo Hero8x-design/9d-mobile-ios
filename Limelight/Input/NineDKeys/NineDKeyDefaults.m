@@ -23,6 +23,19 @@ static const CGFloat EDIT_X = 24.0;
 static const CGFloat MENU_LINE_STEP = 10.0;
 static const CGFloat MENU_RIGHT_LIMIT = 91.0;
 
+// Right-hand cluster from layout 4, in units of the overlay (box) height: Attack center
+// distance from the right edge and from the top, its size, the arc radius / first angle /
+// angle step of 1..5, and the Ctrl / Alt column (same values as Android)
+static const CGFloat ATTACK_RIGHT = 0.16;
+static const CGFloat ATTACK_Y = 0.84;
+static const CGFloat ATTACK_SIZE = 0.17;
+static const CGFloat SKILL_SIZE = 0.11;
+static const CGFloat ARC_RADIUS = 0.31;
+static const CGFloat ARC_FIRST_DEG = 190.0;
+static const CGFloat ARC_STEP_DEG = 25.0;
+static const CGFloat MOD_SIZE = 0.09;
+static const CGFloat MOD_RIGHT = 0.595;
+
 UIColor *NineDColor(uint32_t rgb, CGFloat alpha) {
     return [UIColor colorWithRed:((rgb >> 16) & 0xFF) / 255.0
                            green:((rgb >> 8) & 0xFF) / 255.0
@@ -75,6 +88,7 @@ static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
         @"nd_edit_saved": @"Key positions saved",
         // Once, when the new left column replaced keys the user had moved
         @"nd_layout_left_moved": @"Left key column rearranged",
+        @"nd_layout_right_moved": @"Attack and skill keys rearranged",
         @"toast_reset_9d_keys_success": @"9D keys reset to default",
 
         @"title_checkbox_show_9d_keys": @"Show 9D keys",
@@ -235,6 +249,7 @@ static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
         @"nd_edit_saved": @"Đã lưu vị trí nút",
         // Một lần, khi cột phím trái mới thay chỗ các nút người chơi đã kéo
         @"nd_layout_left_moved": @"Đã xếp lại cột phím trái",
+        @"nd_layout_right_moved": @"Đã xếp lại nút đánh và kỹ năng",
         @"toast_reset_9d_keys_success": @"Đã đặt lại nút 9D về mặc định",
 
         @"title_checkbox_show_9d_keys": @"Hiện nút phím 9D",
@@ -524,16 +539,49 @@ BOOL NineDIsPad(void) {
     CGFloat (^rx)(CGFloat) = ^CGFloat(CGFloat x) {
         return 100.0 - (100.0 - x) * rs;
     };
-    [list addObject:[self keyWithId:110 labelKey:@"nd_key_pickup" hint:@"Space" vk:NINED_VK_SPACE kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(88) yPct:72 sPct:16]];
-    [list addObject:[self keyWithId:111 labelKey:@"nd_key_attack" hint:@"A" vk:0x41 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(80) yPct:82 sPct:13]];
-    [list addObject:[self keyWithId:112 labelKey:nil hint:@"1" vk:0x31 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(73) yPct:84 sPct:11]];
-    [list addObject:[self keyWithId:113 labelKey:nil hint:@"2" vk:0x32 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(73) yPct:68 sPct:11]];
-    [list addObject:[self keyWithId:114 labelKey:nil hint:@"3" vk:0x33 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(79) yPct:60 sPct:11]];
-    [list addObject:[self keyWithId:115 labelKey:nil hint:@"4" vk:0x34 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(86) yPct:52 sPct:11]];
-    [list addObject:[self keyWithId:116 labelKey:nil hint:@"5" vk:0x35 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(92) yPct:52 sPct:11]];
-    [list addObject:[self keyWithId:117 labelKey:@"nd_key_pk_mode" hint:@"Tab" vk:NINED_VK_TAB kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(92) yPct:34 sPct:10]];
-    [list addObject:[self modWithId:118 labelKey:nil hint:@"Ctrl" vk:NINED_VK_LCONTROL modBit:MODIFIER_CTRL xPct:rx(66) yPct:88 sPct:9]];
-    [list addObject:[self modWithId:119 labelKey:@"nd_key_qinggong" hint:@"Alt" vk:NINED_VK_LMENU modBit:MODIFIER_ALT xPct:rx(66) yPct:74 sPct:9]];
+    if (revision >= 4) {
+        // Layout 4 (user 15/12): no Pick up key any more, Attack is the big corner key and
+        // 1..5 make an arc around it from lower left (1) to straight above it (5); Ctrl / Alt
+        // stand left of 1 / 2. Distances are in units of the height so the arc stays round on
+        // any screen shape. Tab and B keep their places.
+        // Left edge (% of the width) of a key whose center is "right" heights from the right edge
+        CGFloat (^cx)(CGFloat, CGFloat) = ^CGFloat(CGFloat right, CGFloat size) {
+            return 100.0 - (right + size / 2.0) * 100.0 / a;
+        };
+        // Top edge (% of the height) of a key whose center is at "y" heights from the top
+        CGFloat (^cy)(CGFloat, CGFloat) = ^CGFloat(CGFloat y, CGFloat size) {
+            return (y - size / 2.0) * 100.0;
+        };
+        [list addObject:[self keyWithId:111 labelKey:@"nd_key_attack" hint:@"A" vk:0x41 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS
+                                   xPct:cx(ATTACK_RIGHT, ATTACK_SIZE) yPct:cy(ATTACK_Y, ATTACK_SIZE) sPct:ATTACK_SIZE * 100.0]];
+        for (NSInteger i = 0; i < 5; i++) {
+            CGFloat rad = (ARC_FIRST_DEG - ARC_STEP_DEG * (CGFloat)i) * M_PI / 180.0;
+            CGFloat right = ATTACK_RIGHT - ARC_RADIUS * cos(rad);
+            CGFloat y = ATTACK_Y - ARC_RADIUS * sin(rad);
+            [list addObject:[self keyWithId:112 + i labelKey:nil hint:[NSString stringWithFormat:@"%ld", (long)(i + 1)]
+                                         vk:0x31 + (int)i kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS
+                                       xPct:cx(right, SKILL_SIZE) yPct:cy(y, SKILL_SIZE) sPct:SKILL_SIZE * 100.0]];
+        }
+        CGFloat y1 = ATTACK_Y - ARC_RADIUS * sin(ARC_FIRST_DEG * M_PI / 180.0);
+        CGFloat y2 = ATTACK_Y - ARC_RADIUS * sin((ARC_FIRST_DEG - ARC_STEP_DEG) * M_PI / 180.0);
+        [list addObject:[self keyWithId:117 labelKey:@"nd_key_pk_mode" hint:@"Tab" vk:NINED_VK_TAB kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(92) yPct:34 sPct:10]];
+        [list addObject:[self modWithId:118 labelKey:nil hint:@"Ctrl" vk:NINED_VK_LCONTROL modBit:MODIFIER_CTRL
+                                   xPct:cx(MOD_RIGHT, MOD_SIZE) yPct:cy(y1, MOD_SIZE) sPct:MOD_SIZE * 100.0]];
+        [list addObject:[self modWithId:119 labelKey:@"nd_key_qinggong" hint:@"Alt" vk:NINED_VK_LMENU modBit:MODIFIER_ALT
+                                   xPct:cx(MOD_RIGHT, MOD_SIZE) yPct:cy(y2, MOD_SIZE) sPct:MOD_SIZE * 100.0]];
+    }
+    else {
+        [list addObject:[self keyWithId:110 labelKey:@"nd_key_pickup" hint:@"Space" vk:NINED_VK_SPACE kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(88) yPct:72 sPct:16]];
+        [list addObject:[self keyWithId:111 labelKey:@"nd_key_attack" hint:@"A" vk:0x41 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(80) yPct:82 sPct:13]];
+        [list addObject:[self keyWithId:112 labelKey:nil hint:@"1" vk:0x31 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(73) yPct:84 sPct:11]];
+        [list addObject:[self keyWithId:113 labelKey:nil hint:@"2" vk:0x32 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(73) yPct:68 sPct:11]];
+        [list addObject:[self keyWithId:114 labelKey:nil hint:@"3" vk:0x33 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(79) yPct:60 sPct:11]];
+        [list addObject:[self keyWithId:115 labelKey:nil hint:@"4" vk:0x34 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(86) yPct:52 sPct:11]];
+        [list addObject:[self keyWithId:116 labelKey:nil hint:@"5" vk:0x35 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(92) yPct:52 sPct:11]];
+        [list addObject:[self keyWithId:117 labelKey:@"nd_key_pk_mode" hint:@"Tab" vk:NINED_VK_TAB kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(92) yPct:34 sPct:10]];
+        [list addObject:[self modWithId:118 labelKey:nil hint:@"Ctrl" vk:NINED_VK_LCONTROL modBit:MODIFIER_CTRL xPct:rx(66) yPct:88 sPct:9]];
+        [list addObject:[self modWithId:119 labelKey:@"nd_key_qinggong" hint:@"Alt" vk:NINED_VK_LMENU modBit:MODIFIER_ALT xPct:rx(66) yPct:74 sPct:9]];
+    }
     [list addObject:[self keyWithId:120 labelKey:@"nd_key_auto" hint:@"B" vk:0x42 kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:rx(92) yPct:18 sPct:10]];
 
     // Keyboard / fill / quit / Client, left of the edit key on the top line

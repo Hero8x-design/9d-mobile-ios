@@ -70,7 +70,11 @@ FOUNDATION_EXPORT BOOL NineDIsPad(void);
 // 1 = first layout (Near / Far right of the Camera pad, no Client key)
 // 2 = Near / Far above Close / Chat, Client key on the top line (14/12)
 // 3 = right-hand keys kept apart on squarish (iPad) screens (14/12)
-#define NINED_LAYOUT_REVISION 3
+// 4 = no Pick up key; Attack is the big corner key, 1..5 in an arc around it (15/12)
+#define NINED_LAYOUT_REVISION 4
+// Right-hand keys whose place changed in revision 4 (110 = the old Pick up key)
+#define NINED_ID_PICKUP_OLD 110
+#define NINED_ID_ATTACK 111
 
 // Corner a key keeps its distance to when the overlay is larger than the layout box
 // (big iPad screens, see NineDKeyOverlay rebuild)
@@ -79,7 +83,7 @@ typedef NS_ENUM(NSInteger, NineDKeyCorner) {
     NineDKeyCornerTopLeft = 0,
     // Left column: Near, Far, Close, Chat, Camera pad
     NineDKeyCornerBottomLeft,
-    // Right-hand keys: Pick up, Attack, 1..5, Tab, Ctrl, Alt, B
+    // Right-hand keys: Attack, 1..5, Tab, Ctrl, Alt, B (and the old Pick up key)
     NineDKeyCornerBottomRight,
 };
 
