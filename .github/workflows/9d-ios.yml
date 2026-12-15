@@ -97,7 +97,8 @@ jobs:
           done
           echo "::notice title=Embedded frameworks::${FW:- none}"
           EXE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist" 2>/dev/null || echo Moonlight)
-          for BIN in "$APP/$EXE" "$APP"/Frameworks/*.framework/*; do
+          # Debug builds keep the app code in <name>.debug.dylib (the executable is a stub)
+          for BIN in "$APP/$EXE" "$APP"/*.dylib "$APP"/Frameworks/*.framework/*; do
             [ -f "$BIN" ] || continue
             file "$BIN" | grep -q 'Mach-O' || continue
             SYMS=$(nm -u "$BIN" 2>/dev/null | sed -E 's/^ *U //' | grep -E '^_(stat|fstat|lstat|fstatat|getattrlist|getattrlistbulk|fgetattrlist|getattrlistat|statfs|fstatfs|statvfs|fstatvfs|mach_absolute_time)(\$INODE64)?$|NSUserDefaults|NSFile(Modification|Creation)Date|NSFileSystem(Free)?Size|NSURL(ContentModificationDate|CreationDate|VolumeAvailableCapacity[A-Za-z]*)Key' | sort -u | tr '\n' ' ')
