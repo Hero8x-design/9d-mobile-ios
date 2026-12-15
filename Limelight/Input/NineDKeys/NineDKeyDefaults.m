@@ -165,6 +165,28 @@ static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
         @"nd_pc_no_9d": @"Cửu Long Tranh Bá was not found on this PC. On the PC, open the 9D launcher and press \"Play on phone\", then try again.",
         @"nd_pair_need_qr": @"This PC is not paired yet. On the PC, open the 9D launcher, press \"Play on phone\" and scan its QR code with Scan QR.",
         @"nd_add_pc_qr_only": @"To add a PC, open the 9D launcher on it, press \"Play on phone\" and scan its QR code with Scan QR.",
+
+        // About screen (Settings > About, NineDAboutViewController)
+        @"about_title": @"About",
+        @"about_version": @"Version %@ (build %@)",
+        @"about_gpl_line": @"Modified version of Moonlight (moonlight-stream.org), licensed under the GNU GPL v3",
+        @"about_copyright": @"Moonlight © Moonlight Game Streaming Project and contributors",
+        @"about_no_warranty": @"This app comes with ABSOLUTELY NO WARRANTY. You can get its full source code and share it under the terms of the GNU GPL v3.",
+        @"about_source": @"Source code",
+        @"about_privacy": @"Privacy policy",
+        @"about_gpl_text": @"GNU GPL v3 licence text",
+        @"about_close": @"Close",
+
+        // Connection messages (neutral wording, no third-party product names)
+        @"net_test_title": @"Network Test Complete",
+        @"net_test_ok": @"This network does not appear to be blocking the connection to your PC. If you still have trouble connecting, check your PC's firewall settings.",
+        @"net_test_inconclusive": @"The network test could not be performed because the connection test servers could not be reached. Check your Internet connection or try again later.",
+        @"net_test_blocked": @"Your current network connection seems to be blocking the connection to your PC. Streaming may not work while connected to this network.\n\nThe following network ports were blocked:\n%@",
+        @"net_blocked": @"Your device's network connection is blocking the connection to your PC. Streaming may not work while connected to this network.",
+        @"err_host_start": @"Something went wrong on your PC when starting the stream.\n\nMake sure you don't have any DRM-protected content open on your PC. You can also try restarting your PC.\n\nIf the issue persists, try reinstalling your GPU drivers and the streaming host on your PC (Sunshine).",
+        @"err_no_audio_device": @"Missing audio capture device on the PC. Reinstalling the streaming host on your PC (Sunshine) should resolve this error.",
+        @"custom_res_title": @"Custom Resolution Selected",
+        @"custom_res_msg": @"A custom resolution may not change your PC's display resolution by itself. You may need to set it manually while in game.\n\nResolutions that are not supported by your device or your PC may cause streaming errors.",
     };
 }
 
@@ -303,6 +325,28 @@ static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
         @"nd_pc_no_9d": @"Không thấy Cửu Long Tranh Bá trên PC này. Trên PC, mở launcher 9D và bấm \"Chơi trên điện thoại\" rồi thử lại.",
         @"nd_pair_need_qr": @"PC này chưa được ghép. Trên PC, mở launcher 9D, bấm \"Chơi trên điện thoại\" rồi bấm Quét QR để quét mã.",
         @"nd_add_pc_qr_only": @"Muốn thêm PC, hãy mở launcher 9D trên PC đó, bấm \"Chơi trên điện thoại\" rồi bấm Quét QR để quét mã.",
+
+        // Màn Giới thiệu (Cài đặt > Giới thiệu, NineDAboutViewController)
+        @"about_title": @"Giới thiệu",
+        @"about_version": @"Phiên bản %@ (bản dựng %@)",
+        @"about_gpl_line": @"Bản sửa đổi của Moonlight (moonlight-stream.org), theo giấy phép GNU GPL v3",
+        @"about_copyright": @"Moonlight © Moonlight Game Streaming Project và những người đóng góp",
+        @"about_no_warranty": @"Ứng dụng này KHÔNG kèm bất kỳ bảo đảm nào. Bạn có thể lấy toàn bộ mã nguồn và chia sẻ lại theo các điều khoản của GNU GPL v3.",
+        @"about_source": @"Mã nguồn",
+        @"about_privacy": @"Chính sách quyền riêng tư",
+        @"about_gpl_text": @"Toàn văn giấy phép GNU GPL v3",
+        @"about_close": @"Đóng",
+
+        // Thông báo kết nối (chữ trung tính, không tên sản phẩm của hãng khác)
+        @"net_test_title": @"Đã kiểm tra mạng",
+        @"net_test_ok": @"Mạng này có vẻ không chặn kết nối tới PC. Nếu vẫn không kết nối được, hãy kiểm tra tường lửa trên PC.",
+        @"net_test_inconclusive": @"Không kiểm tra được mạng vì không liên lạc được máy chủ kiểm tra kết nối. Hãy kiểm tra Internet hoặc thử lại sau.",
+        @"net_test_blocked": @"Mạng bạn đang dùng có vẻ đang chặn kết nối tới PC. Có thể không chơi được khi dùng mạng này.\n\nCác cổng mạng bị chặn:\n%@",
+        @"net_blocked": @"Mạng của thiết bị đang chặn kết nối tới PC. Có thể không chơi được khi dùng mạng này.",
+        @"err_host_start": @"PC gặp lỗi khi bắt đầu truyền hình ảnh.\n\nHãy chắc chắn trên PC không mở nội dung có chống sao chép (DRM). Bạn cũng có thể thử khởi động lại PC.\n\nNếu vẫn lỗi, hãy cài lại driver card đồ họa và phần mềm truyền hình ảnh trên PC (Sunshine).",
+        @"err_no_audio_device": @"PC thiếu thiết bị thu âm thanh. Cài lại phần mềm truyền hình ảnh trên PC (Sunshine) sẽ hết lỗi này.",
+        @"custom_res_title": @"Đã chọn độ phân giải tùy chỉnh",
+        @"custom_res_msg": @"Độ phân giải tùy chỉnh có thể không tự đổi độ phân giải màn hình PC. Có thể bạn phải tự đặt trong game.\n\nĐộ phân giải mà thiết bị hoặc PC không hỗ trợ có thể gây lỗi khi chơi.",
     };
 }
 

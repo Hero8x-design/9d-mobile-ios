@@ -18,6 +18,7 @@
 #import "NineDKeyOverlay.h"
 #import "NineDKeyDefaults.h"
 #import "NineDMobile.h"
+#import "NineDAboutViewController.h"
 #endif
 
 enum {
@@ -41,6 +42,8 @@ enum {
     UISegmentedControl *_nineDAutoStartSelector;
     // Slow / Normal / Fast
     UISegmentedControl *_nineDCameraSpeedSelector;
+    // Opens the About screen (version, GPL v3 notice, source code and privacy links)
+    UIButton *_nineDAboutButton;
 #endif
 }
 
@@ -167,7 +170,13 @@ static const int bitrateTable[] = {
             highestViewY = currentViewY;
         }
     }
-    
+#if TARGET_OS_IOS
+    // 9D Mobile: the About button is the last item
+    if (_nineDAboutButton != nil) {
+        highestViewY = MAX(highestViewY, CGRectGetMaxY(_nineDAboutButton.frame));
+    }
+#endif
+
     // Add a bit of padding so the view doesn't end right at the button of the display
     self.scrollView.contentSize = CGSizeMake(self.scrollView.contentSize.width,
                                              highestViewY + 20);
@@ -385,6 +394,46 @@ static const int bitrateTable[] = {
                                                              NineDText(@"nd_camera_speed_fast")]
                                                   selected:(NSInteger)[NineDMobile cameraSpeed]];
     // 9D Mobile: no "Show only Cửu Long Tranh Bá" switch: the app only ever shows the 9D game
+
+    [self addNineDAboutButton];
+}
+
+// "About" button below the last setting: opens NineDAboutViewController
+- (void) addNineDAboutButton {
+    UIView *container = self.scrollView != nil ? self.scrollView : self.view;
+
+    CGFloat lowestY = 0;
+    for (UIView *view in container.subviews) {
+        if ([view isKindOfClass:[UILabel class]] ||
+            [view isKindOfClass:[UISegmentedControl class]] ||
+            [view isKindOfClass:[UISlider class]]) {
+            lowestY = MAX(lowestY, CGRectGetMaxY(view.frame));
+        }
+    }
+
+    UISegmentedControl *styleSource = self.statsOverlaySelector;
+    CGFloat x = styleSource != nil ? styleSource.frame.origin.x : 16;
+    CGFloat width = styleSource != nil ? styleSource.frame.size.width : 300;
+
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    [button setTitle:NineDText(@"about_title") forState:UIControlStateNormal];
+    button.titleLabel.font = self.bitrateLabel.font != nil ? self.bitrateLabel.font : [UIFont boldSystemFontOfSize:17];
+    button.titleLabel.adjustsFontSizeToFitWidth = YES;
+    button.titleLabel.minimumScaleFactor = 0.7;
+    [button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    button.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.15];
+    button.layer.cornerRadius = 8;
+    button.clipsToBounds = YES;
+    button.accessibilityIdentifier = @"nineDAboutButton";
+    button.frame = CGRectMake(x, lowestY + 20, width, 40);
+    [button addTarget:self action:@selector(nineDAboutTapped) forControlEvents:UIControlEventTouchUpInside];
+
+    [container addSubview:button];
+    _nineDAboutButton = button;
+}
+
+- (void) nineDAboutTapped {
+    [NineDAboutViewController presentFrom:self];
 }
 
 // One "title + No / Yes" row below the lowest setting
@@ -586,7 +635,12 @@ static const int bitrateTable[] = {
         [self updateResolutionDisplayViewText];
         self->_lastSelectedResolutionIndex = [self.resolutionSelector selectedSegmentIndex];
         
+#if TARGET_OS_IOS
+        // 9D Mobile: neutral wording, in the device's language
+        UIAlertController *alertController = [UIAlertController alertControllerWithTitle:NineDText(@"custom_res_title") message:NineDText(@"custom_res_msg") preferredStyle:UIAlertControllerStyleAlert];
+#else
         UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"Custom Resolution Selected" message: @"Custom resolutions are not officially supported by GeForce Experience, so it will not set your host display resolution. You will need to set it manually while in game.\n\nResolutions that are not supported by your client or host PC may cause streaming errors." preferredStyle:UIAlertControllerStyleAlert];
+#endif
         [alertController addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
         [self presentViewController:alertController animated:YES completion:nil];
     }]];

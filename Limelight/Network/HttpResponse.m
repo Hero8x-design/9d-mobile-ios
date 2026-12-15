@@ -10,6 +10,10 @@
 #import "TemporaryApp.h"
 #import <libxml2/libxml/xmlreader.h>
 
+#if TARGET_OS_IOS
+#import "NineDKeyDefaults.h"
+#endif
+
 @implementation HttpResponse {
     NSMutableDictionary* _elements;
 }
@@ -73,7 +77,12 @@
         // Special case handling an audio capture error which GFE doesn't
         // provide any useful status message for.
         self.statusCode = 418;
+#if TARGET_OS_IOS
+        // 9D Mobile: neutral wording, in the device's language
+        self.statusMessage = NineDText(@"err_no_audio_device");
+#else
         self.statusMessage = @"Missing audio capture device. Reinstalling GeForce Experience should resolve this error.";
+#endif
     }
 
     node = node->children;

@@ -754,7 +754,8 @@ static NSMutableSet* hostList;
         }]];
 #endif
 
-#if !TARGET_OS_TV
+        // 9D Mobile: no NVIDIA GameStream entry on iOS (the 9D launcher hosts the game with Sunshine)
+#if !TARGET_OS_TV && !TARGET_OS_IOS
         if (host.isNvidiaServerSoftware) {
             [longClickAlert addAction:[UIAlertAction actionWithTitle:@"NVIDIA GameStream End-of-Service" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
                 [Utils launchUrl:@"https://github.com/moonlight-stream/moonlight-docs/wiki/NVIDIA-GameStream-End-Of-Service-Announcement-FAQ"];
@@ -771,6 +772,22 @@ static NSMutableSet* hostList;
                     [self hideLoadingFrame:^{
                         NSString* message;
                         
+                        NSString* netTestTitle = @"Network Test Complete";
+#if TARGET_OS_IOS
+                        // 9D Mobile: neutral wording, in the device's language
+                        netTestTitle = NineDText(@"net_test_title");
+                        if (portTestResult == 0) {
+                            message = NineDText(@"net_test_ok");
+                        }
+                        else if (portTestResult == ML_TEST_RESULT_INCONCLUSIVE) {
+                            message = NineDText(@"net_test_inconclusive");
+                        }
+                        else {
+                            char blockedPorts[512];
+                            LiStringifyPortFlags(portTestResult, "\n", blockedPorts, sizeof(blockedPorts));
+                            message = [NSString stringWithFormat:NineDText(@"net_test_blocked"), [NSString stringWithUTF8String:blockedPorts]];
+                        }
+#else
                         if (portTestResult == 0) {
                             message = @"This network does not appear to be blocking Moonlight. If you still have trouble connecting, check your PC's firewall settings.\n\nVisit the Moonlight Setup Guide on GitHub for additional setup help and troubleshooting steps.";
                         }
@@ -782,8 +799,9 @@ static NSMutableSet* hostList;
                             LiStringifyPortFlags(portTestResult, "\n", blockedPorts, sizeof(blockedPorts));
                             message = [NSString stringWithFormat:@"Your current network connection seems to be blocking Moonlight. Streaming may not work while connected to this network.\n\nThe following network ports were blocked:\n%s", blockedPorts];
                         }
-                        
-                        UIAlertController* netTestAlert = [UIAlertController alertControllerWithTitle:@"Network Test Complete" message:message preferredStyle:UIAlertControllerStyleAlert];
+#endif
+
+                        UIAlertController* netTestAlert = [UIAlertController alertControllerWithTitle:netTestTitle message:message preferredStyle:UIAlertControllerStyleAlert];
                         [netTestAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
                         [[self activeViewController] presentViewController:netTestAlert animated:YES completion:nil];
                     }];
@@ -793,9 +811,12 @@ static NSMutableSet* hostList;
     }]];
 #if !TARGET_OS_TV
     if (host.state != StateOnline) {
+        // 9D Mobile: no NVIDIA GameStream entry on iOS (the 9D launcher hosts the game with Sunshine)
+#if !TARGET_OS_IOS
         [longClickAlert addAction:[UIAlertAction actionWithTitle:@"NVIDIA GameStream End-of-Service" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
             [Utils launchUrl:@"https://github.com/moonlight-stream/moonlight-docs/wiki/NVIDIA-GameStream-End-Of-Service-Announcement-FAQ"];
         }]];
+#endif
         [longClickAlert addAction:[UIAlertAction actionWithTitle:@"Connection Help" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
             [Utils launchUrl:@"https://github.com/moonlight-stream/moonlight-docs/wiki/Troubleshooting"];
         }]];

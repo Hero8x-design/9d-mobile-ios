@@ -666,7 +666,13 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         
         if (portTestResults != ML_TEST_RESULT_INCONCLUSIVE && portTestResults != 0) {
             title = @"Connection Error";
+#if TARGET_OS_IOS
+            // 9D Mobile: neutral wording, in the device's language
+            title = NineDText(@"conn_error_title");
+            message = NineDText(@"net_blocked");
+#else
             message = @"Your device's network connection is blocking Moonlight. Streaming may not work while connected to this network.";
+#endif
         }
         else {
             switch (errorCode) {
@@ -692,7 +698,13 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
                 case ML_ERROR_UNEXPECTED_EARLY_TERMINATION:
                 case ML_ERROR_PROTECTED_CONTENT:
                     title = @"Connection Error";
+#if TARGET_OS_IOS
+                    // 9D Mobile: neutral wording, in the device's language
+                    title = NineDText(@"conn_error_title");
+                    message = NineDText(@"err_host_start");
+#else
                     message = @"Something went wrong on your host PC when starting the stream.\n\nMake sure you don't have any DRM-protected content open on your host PC. You can also try restarting your host PC.\n\nIf the issue persists, try reinstalling your GPU drivers and GeForce Experience.";
+#endif
                     break;
                     
                 case ML_ERROR_FRAME_CONVERSION:
@@ -765,7 +777,12 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
             message = [message stringByAppendingString:[NSString stringWithFormat:@"\n\nCheck your firewall and port forwarding rules for port(s):\n%s", failingPorts]];
         }
         if (portTestResults != ML_TEST_RESULT_INCONCLUSIVE && portTestResults != 0) {
+#if TARGET_OS_IOS
+            // 9D Mobile: neutral wording, in the device's language
+            message = [message stringByAppendingFormat:@"\n\n%@", NineDText(@"net_blocked")];
+#else
             message = [message stringByAppendingString:@"\n\nYour device's network connection is blocking Moonlight. Streaming may not work while connected to this network."];
+#endif
         }
         
         UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Connection Failed"

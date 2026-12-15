@@ -75,6 +75,37 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             clean build 2>&1 | tee "$RUNNER_TEMP/logs/build-ios-simulator.log"
 
+      # Information only (never fails the job): checks that PrivacyInfo.xcprivacy is in the
+      # app and lists the "required reason" APIs each binary references (the app binary
+      # includes the prebuilt FFmpeg/opus/expat libraries, whose sources are not in the repo).
+      # Debug build without dead stripping, so this is an upper bound of what Release uses.
+      - name: Privacy manifest check (info only)
+        continue-on-error: true
+        run: |
+          set +e +o pipefail
+          APP=$(find "$HOME/Library/Developer/Xcode/DerivedData" -type d -name 'Moonlight.app' -path '*Debug-iphonesimulator*' 2>/dev/null | head -n 1)
+          [ -n "$APP" ] || { echo "::warning::Privacy check: Moonlight.app not found"; exit 0; }
+          if [ -f "$APP/PrivacyInfo.xcprivacy" ]; then
+            echo "::notice title=PrivacyInfo.xcprivacy::in the app bundle, plutil: $(plutil -lint "$APP/PrivacyInfo.xcprivacy" 2>&1 | sed 's#.*: ##')"
+          else
+            echo "::warning title=PrivacyInfo.xcprivacy::missing from the app bundle"
+          fi
+          FW=""
+          for F in "$APP"/Frameworks/*.framework; do
+            [ -d "$F" ] || continue
+            FW="$FW $(basename "$F")($([ -f "$F/PrivacyInfo.xcprivacy" ] && echo has-manifest || echo no-manifest))"
+          done
+          echo "::notice title=Embedded frameworks::${FW:- none}"
+          EXE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist" 2>/dev/null || echo Moonlight)
+          for BIN in "$APP/$EXE" "$APP"/Frameworks/*.framework/*; do
+            [ -f "$BIN" ] || continue
+            file "$BIN" | grep -q 'Mach-O' || continue
+            SYMS=$(nm -u "$BIN" 2>/dev/null | sed -E 's/^ *U //' | grep -E '^_(stat|fstat|lstat|fstatat|getattrlist|getattrlistbulk|fgetattrlist|getattrlistat|statfs|fstatfs|statvfs|fstatvfs|mach_absolute_time)(\$INODE64)?$|NSUserDefaults|NSFile(Modification|Creation)Date|NSFileSystem(Free)?Size|NSURL(ContentModificationDate|CreationDate|VolumeAvailableCapacity[A-Za-z]*)Key' | sort -u | tr '\n' ' ')
+            SELS=$(strings -a "$BIN" 2>/dev/null | grep -E '^(systemUptime|activeInputModes|creationDate|modificationDate|fileModificationDate|volumeAvailableCapacity[A-Za-z]*)$' | sort -u | tr '\n' ' ')
+            echo "::notice title=Required-reason APIs in $(basename "$BIN")::symbols: ${SYMS:-none} / selectors: ${SELS:-none}"
+          done
+          exit 0
+
       - name: Show compile errors (failure only)
         if: failure()
         run: |

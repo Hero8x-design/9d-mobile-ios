@@ -39,6 +39,8 @@
 		9D9D0002000000000000B006 /* NineDQrScannerViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0002000000000000A006 /* NineDQrScannerViewController.m */; };
 		9D9D0003000000000000B002 /* NineDFrame.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0003000000000000A002 /* NineDFrame.m */; };
 		9D9D0004000000000000B002 /* NineDTypingBar.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0004000000000000A002 /* NineDTypingBar.m */; };
+		9D9D0005000000000000B002 /* NineDAboutViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0005000000000000A002 /* NineDAboutViewController.m */; };
+		9D9D0006000000000000B001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 9D9D0006000000000000A001 /* PrivacyInfo.xcprivacy */; };
 		9890CF6B203B7EE1006C4B06 /* libxml2.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 9890CF6A203B7EE1006C4B06 /* libxml2.tbd */; };
 		9897B6A1221260EF00966419 /* Controller.m in Sources */ = {isa = PBXBuildFile; fileRef = 9897B6A0221260EF00966419 /* Controller.m */; };
 		9897B6A62212732C00966419 /* Controller.m in Sources */ = {isa = PBXBuildFile; fileRef = 9897B6A0221260EF00966419 /* Controller.m */; };
@@ -256,6 +258,9 @@
 		9D9D0003000000000000A002 /* NineDFrame.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDFrame.m; sourceTree = "<group>"; };
 		9D9D0004000000000000A001 /* NineDTypingBar.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NineDTypingBar.h; sourceTree = "<group>"; };
 		9D9D0004000000000000A002 /* NineDTypingBar.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDTypingBar.m; sourceTree = "<group>"; };
+		9D9D0005000000000000A001 /* NineDAboutViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NineDAboutViewController.h; sourceTree = "<group>"; };
+		9D9D0005000000000000A002 /* NineDAboutViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDAboutViewController.m; sourceTree = "<group>"; };
+		9D9D0006000000000000A001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		9890CF6A203B7EE1006C4B06 /* libxml2.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libxml2.tbd; path = usr/lib/libxml2.tbd; sourceTree = SDKROOT; };
 		A10000202F00000100000001 /* libexpat.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libexpat.a; sourceTree = "<group>"; };
 		A10000232F00000100000001 /* expat.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = expat.h; sourceTree = "<group>"; };
@@ -530,6 +535,7 @@
 			children = (
 				FB290CFB19B2C406004C83CF /* Limelight-Info.plist */,
 				FB290CFC19B2C406004C83CF /* InfoPlist.strings */,
+				9D9D0006000000000000A001 /* PrivacyInfo.xcprivacy */,
 				FB290CFF19B2C406004C83CF /* main.m */,
 				FB290D0119B2C406004C83CF /* Limelight-Prefix.pch */,
 			);
@@ -586,6 +592,8 @@
 				9D9D0002000000000000A006 /* NineDQrScannerViewController.m */,
 				9D9D0003000000000000A001 /* NineDFrame.h */,
 				9D9D0003000000000000A002 /* NineDFrame.m */,
+				9D9D0005000000000000A001 /* NineDAboutViewController.h */,
+				9D9D0005000000000000A002 /* NineDAboutViewController.m */,
 			);
 			path = NineDMobile;
 			sourceTree = "<group>";
@@ -937,6 +945,7 @@
 				FB290E7B19B38036004C83CF /* iPhone.storyboard in Resources */,
 				FB290D0919B2C406004C83CF /* Images.xcassets in Resources */,
 				FB89463819F6473800339C8A /* Launch Screen.xib in Resources */,
+				9D9D0006000000000000B001 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1056,6 +1065,7 @@
 				9D9D0002000000000000B006 /* NineDQrScannerViewController.m in Sources */,
 				9D9D0003000000000000B002 /* NineDFrame.m in Sources */,
 				9D9D0004000000000000B002 /* NineDTypingBar.m in Sources */,
+				9D9D0005000000000000B002 /* NineDAboutViewController.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
