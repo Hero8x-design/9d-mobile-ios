@@ -29,6 +29,8 @@ typedef NS_ENUM(int, State) {
 + (NSString*) addressPortStringToAddress:(NSString*)addressPort;
 + (unsigned short) addressPortStringToPort:(NSString*)addressPort;
 + (NSString*) addressAndPortToAddressPortString:(NSString*)address port:(unsigned short)port;
+// 9D Mobile: YES for an IPv4 address ("ip" or "ip:port") in 100.64.0.0/10 (Tailscale)
++ (BOOL) isTailscaleAddress:(NSString*)addressPort;
 + (CGSize) getDisplayResolutionForWindow:(UIWindow*)window safeArea:(BOOL)safeArea;
 
 #if !TARGET_OS_TV

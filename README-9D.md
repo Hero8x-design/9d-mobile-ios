@@ -17,6 +17,7 @@ Từ bản 1.2.0, tên app hiện trên điện thoại là **9D Remote** (mã n
 | Chỉ dùng cho game 9D | xem mục **Khóa chỉ dùng cho 9D** bên dưới |
 | Nút phím 9D trên màn hình | kéo thả, đổi cỡ, ẩn/hiện trong Cài đặt |
 | Ghép bằng mã QR (`ninedm://pair?...` hoặc `9dm://pair?...`) | nút **Quét QR** ở màn danh sách PC (nhận cả 2 kiểu). App Camera chỉ mở được app với `ninedm://` (Apple bắt tên scheme bắt đầu bằng chữ cái). Khi ghép bằng QR/link app xưng tên "9DMobile" (launcher tự trả lời tên này) |
+| Chơi khác mạng (chỉ qua Tailscale) | cài Tailscale trên PC và điện thoại (cùng một tài khoản), quét QR một lần ở nhà. Nếu QR có địa chỉ Tailscale của PC (100.64.x.x–100.127.x.x) thì app lưu nó làm địa chỉ ngoài (external address) của PC; PC đã quen thì quét lại là cập nhật. App vẫn thử địa chỉ LAN trước, sau đó mới tới địa chỉ Tailscale, nên ra ngoài (4G) bật Tailscale là PC vẫn hiện online. Địa chỉ Tailscale đã lưu không bị ExternalIP/STUN ghi đè. Không dùng UPnP, IP công khai, STUN hay relay; không đổi Core Data |
 | Chạm để click | mặc định chạm đúng chỗ ngón tay (chạm tuyệt đối), tắt tay cầm ảo; đổi lại được trong Cài đặt |
 | Vào thẳng game | mở app từ biểu tượng → tự vào Cửu Long Tranh Bá trên PC quen |
 | Chọn khung game trước mỗi lần mở game | theo `9D-build\tools\launcher\MOBILE-FRAME.md`: **Vừa màn điện thoại** (như cũ: 1080p nếu màn ≥ 1920 điểm ảnh, không thì 720p, 60 FPS, cắt viền cho đầy màn, nút ⛶ bật/tắt) hoặc khung đúng 1024×768 … 1920×1080 (stream đúng cỡ đó, gcmap bit 31, hình hiện trọn, có viền đen, không cắt). Nhớ lựa chọn cuối cho từng PC (dấu ✓). Vào lại game đang chạy thì không hỏi, dùng khung đã mở; không biết khung thì stream 16:9 hiện trọn |
@@ -161,6 +162,11 @@ Since 1.2.0 the app is shown on the phone as **9D Remote** (source, bundle id an
 - QR pairing (`ninedm://pair?...` or `9dm://pair?...`): **Scan QR** button on the PC list (both forms). The Camera app
   can open the app only for `ninedm://` (Apple requires a scheme that starts with a letter). With a QR/link PIN the app
   names itself "9DMobile" (the launcher answers that name by itself).
+- Play away from home (Tailscale only): install Tailscale on the PC and the phone (same account) and scan the QR once at
+  home. When the QR code has the PC's Tailscale address (100.64/10), the app stores it as the PC's external address
+  (re-scanning a known PC updates it). LAN addresses are still polled first and the Tailscale address after them, so on
+  4G with Tailscale on the PC still shows online. A stored Tailscale address is never replaced by ExternalIP or STUN.
+  No UPnP, public IP, STUN or relay; no Core Data model change.
 - Touch: by default a tap clicks where the finger is (absolute touch) and the on-screen gamepad is off; both can be changed in Settings.
 - Auto start: opening the app from its icon starts Cửu Long Tranh Bá on the usual PC.
 - Game frame chosen before every fresh launch (`9D-build\tools\launcher\MOBILE-FRAME.md`): **Fit the phone screen** (as before:

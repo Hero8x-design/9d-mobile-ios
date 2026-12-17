@@ -255,6 +255,20 @@ static NSString *stripControl(NSString *s) {
     return [Utils addressAndPortToAddressPortString:host port:(unsigned short)self.port];
 }
 
+- (NSString *)tailscaleAddressForAnsweredHost:(NSString *)answeredHost {
+    for (NSString *host in self.hosts) {
+        if ([Utils isTailscaleAddress:host] && ![host isEqualToString:answeredHost]) {
+            return [self addressForHost:host];
+        }
+    }
+    // Scanned while already on Tailscale: keep that address too, so a later LAN scan
+    // (which moves the main address to the LAN) does not lose it
+    if ([Utils isTailscaleAddress:answeredHost]) {
+        return [self addressForHost:answeredHost];
+    }
+    return nil;
+}
+
 @end
 
 #endif

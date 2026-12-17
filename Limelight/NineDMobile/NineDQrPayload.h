@@ -48,6 +48,11 @@ typedef NS_ENUM(NSInteger, NineDQrError) {
 // Address string for a host as Moonlight stores it ("ip" or "ip:port")
 - (NSString *)addressForHost:(NSString *)host;
 
+// addressForHost: of the first host in Tailscale's 100.64/10 range other than
+// answeredHost (the host the PC answered on); answeredHost itself when it is the only
+// Tailscale host of the code; nil when the code has none
+- (NSString *)tailscaleAddressForAnsweredHost:(NSString *)answeredHost;
+
 @end
 
 #endif

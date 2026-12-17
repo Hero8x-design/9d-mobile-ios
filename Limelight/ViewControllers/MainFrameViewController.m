@@ -2378,7 +2378,10 @@ static NSMutableSet* hostList;
             NSDate* deadline = [NSDate dateWithTimeIntervalSinceNow:10];
             while (YES) {
                 for (NSString* ip in payload.hosts) {
-                    found = [self->_discMan nineDFindOrAddHost:[payload addressForHost:ip] isNew:&isNew];
+                    // The QR code's Tailscale address (if any) is saved with the PC for play away from home
+                    found = [self->_discMan nineDFindOrAddHost:[payload addressForHost:ip]
+                                              tailscaleAddress:[payload tailscaleAddressForAnsweredHost:ip]
+                                                         isNew:&isNew];
                     if (found != nil) {
                         break;
                     }

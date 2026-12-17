@@ -154,6 +154,23 @@
     }
 }
 
+// 9D Mobile: Tailscale gives its devices addresses in 100.64.0.0/10 (RFC 6598 shared
+// address space). The 9D QR code may carry the PC's one for play away from home.
++ (BOOL) isTailscaleAddress:(NSString*)addressPort {
+    if (addressPort == nil) {
+        return NO;
+    }
+    NSString* address = [self addressPortStringToAddress:addressPort];
+    if (address == nil) {
+        return NO;
+    }
+    struct in_addr addr;
+    if (inet_pton(AF_INET, [address UTF8String], &addr) != 1) {
+        return NO;
+    }
+    return (ntohl(addr.s_addr) & 0xFFC00000) == 0x64400000;
+}
+
 + (CGSize) getDisplayResolutionForWindow:(UIWindow*)window safeArea:(BOOL)safeArea {
     if (window == nil) {
         // The caller may not be in a window yet, so use the first one we can find

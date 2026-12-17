@@ -207,7 +207,7 @@
 
 // 9D Mobile: QR pairing. Blocking (call off the main thread). The address is a LAN IPv4
 // literal checked by NineDQrPayload, so the App Store LAN rule is already met.
-- (TemporaryHost*) nineDFindOrAddHost:(NSString*)hostAddress isNew:(BOOL*)isNew {
+- (TemporaryHost*) nineDFindOrAddHost:(NSString*)hostAddress tailscaleAddress:(NSString*)tailscaleAddress isNew:(BOOL*)isNew {
     if (isNew != NULL) {
         *isNew = NO;
     }
@@ -225,6 +225,16 @@
         return nil;
     }
 
+    // The PC's Tailscale address (if the QR code has one) is kept as its external address:
+    // discovery polls it after the LAN addresses, so the PC still answers away from home
+    // when Tailscale runs on both devices. Set before the host is shared with a worker.
+    if ([Utils isTailscaleAddress:tailscaleAddress]) {
+        host.externalAddress = tailscaleAddress;
+    }
+
+    TemporaryHost* existingHost = [self getHostInDiscovery:host.uuid];
+    NSString* oldExternalAddress = existingHost.externalAddress;
+
     if ([self addHostToDiscovery:host]) {
         if (isNew != NULL) {
             *isNew = YES;
@@ -233,7 +243,15 @@
     }
 
     // Known PC: addHostToDiscovery updated its address, keep its stored pair state
-    return [self getHostInDiscovery:host.uuid];
+    existingHost = [self getHostInDiscovery:host.uuid];
+    if (existingHost != nil && [Utils isTailscaleAddress:host.externalAddress] &&
+        ![host.externalAddress isEqualToString:oldExternalAddress]) {
+        // Save the new Tailscale address now: it is needed when the phone is next away from
+        // home, and the PC's discovery worker may not get a LAN answer to save it before that
+        DataManager* dataManager = [[DataManager alloc] init];
+        [dataManager updateHost:existingHost];
+    }
+    return existingHost;
 }
 
 - (void) resetDiscoveryState {
@@ -317,7 +335,10 @@
         if (host.ipv6Address != nil) {
             existingHost.ipv6Address = host.ipv6Address;
         }
-        if (host.externalAddress != nil) {
+        // 9D Mobile: a Tailscale external address (from the 9D QR code) is only replaced
+        // by another Tailscale address, never by a WAN address from ExternalIP or STUN
+        if (host.externalAddress != nil &&
+            (![Utils isTailscaleAddress:existingHost.externalAddress] || [Utils isTailscaleAddress:host.externalAddress])) {
             existingHost.externalAddress = host.externalAddress;
         }
         existingHost.activeAddress = host.activeAddress;

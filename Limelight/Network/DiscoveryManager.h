@@ -29,6 +29,8 @@
 - (void) discoverHost:(NSString*)hostAddress withCallback:(void (^)(TemporaryHost*, NSString*))callback;
 // 9D Mobile: blocking serverinfo at hostAddress; returns the PC already in the list
 // (address updated) or adds it (isNew = YES). nil when the PC does not answer.
-- (TemporaryHost*) nineDFindOrAddHost:(NSString*)hostAddress isNew:(BOOL*)isNew;
+// tailscaleAddress (optional, 100.64/10 from the same QR code) becomes the PC's
+// external address, polled after its LAN addresses, to reach it away from home.
+- (TemporaryHost*) nineDFindOrAddHost:(NSString*)hostAddress tailscaleAddress:(NSString*)tailscaleAddress isNew:(BOOL*)isNew;
 
 @end

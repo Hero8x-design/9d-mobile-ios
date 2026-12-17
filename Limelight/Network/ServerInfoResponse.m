@@ -69,7 +69,11 @@
     // Modern GFE versions don't actually give us a WAN address anymore
     // so we leave the one that we populated from mDNS discovery via STUN.
     NSString *wanAddr = [[self getStringTag:TAG_EXTERNAL_IP] trim];
-    if (wanAddr) {
+    if ([Utils isTailscaleAddress:host.externalAddress]) {
+        // 9D Mobile: this is the PC's Tailscale address from the 9D QR code (play away
+        // from home). Keep it exactly as stored: ExternalIP / ExternalPort do not apply.
+    }
+    else if (wanAddr) {
         host.externalAddress = [Utils addressAndPortToAddressPortString:wanAddr port:externalHttpPort];
     }
     else if (host.externalAddress) {
