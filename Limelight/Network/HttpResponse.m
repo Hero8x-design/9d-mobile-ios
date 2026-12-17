@@ -70,7 +70,7 @@
         xmlFree(statusMsgXml);
     }
     else {
-        self.statusMessage = @"Server Error";
+        self.statusMessage = NINED_TEXT(@"err_server", @"Server Error");
     }
     
     if (self.statusCode == -1 && [self.statusMessage isEqualToString:@"Invalid"]) {

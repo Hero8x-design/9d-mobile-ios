@@ -124,7 +124,7 @@ static NSString* NineDCheckStreamApp(HttpManager* hMan, StreamConfiguration* con
         return;
     }
     else if (pairStatus == NULL || appversion == NULL || serverState == NULL) {
-        [_callbacks launchFailed:@"Failed to connect to PC"];
+        [_callbacks launchFailed:NINED_TEXT(@"launch_err_connect", @"Failed to connect to PC")];
         return;
     }
 
@@ -140,7 +140,7 @@ static NSString* NineDCheckStreamApp(HttpManager* hMan, StreamConfiguration* con
 
     if (![pairStatus isEqualToString:@"1"]) {
         // Not paired
-        [_callbacks launchFailed:@"Device not paired to PC"];
+        [_callbacks launchFailed:NINED_TEXT(@"launch_err_not_paired", @"Device not paired to PC")];
         return;
     }
     
@@ -150,7 +150,7 @@ static NSString* NineDCheckStreamApp(HttpManager* hMan, StreamConfiguration* con
         // We can't directly identify Pascal, but we can look for HEVC Main10 which was added in the same generation.
         NSString* codecSupport = [serverInfoResp getStringTag:@"ServerCodecModeSupport"];
         if (codecSupport == nil || !([codecSupport intValue] & 0x200)) {
-            [_callbacks launchFailed:@"Your host PC's GPU doesn't support streaming video resolutions over 4K."];
+            [_callbacks launchFailed:NINED_TEXT(@"launch_err_over_4k", @"Your host PC's GPU doesn't support streaming video resolutions over 4K.")];
             return;
         }
     }
@@ -260,7 +260,7 @@ static NSString* NineDCheckStreamApp(HttpManager* hMan, StreamConfiguration* con
         Log(LOG_E, @"Failed Launch Response: %@", launchResp.statusMessage);
         return FALSE;
     } else if (gameSession == NULL || [gameSession isEqualToString:@"0"]) {
-        [_callbacks launchFailed:@"Failed to launch app"];
+        [_callbacks launchFailed:NINED_TEXT(@"launch_err_launch", @"Failed to launch app")];
         Log(LOG_E, @"Failed to parse game session");
         return FALSE;
     }
@@ -278,7 +278,7 @@ static NSString* NineDCheckStreamApp(HttpManager* hMan, StreamConfiguration* con
         Log(LOG_E, @"Failed Resume Response: %@", resumeResp.statusMessage);
         return FALSE;
     } else if (resume == NULL || [resume isEqualToString:@"0"]) {
-        [_callbacks launchFailed:@"Failed to resume app"];
+        [_callbacks launchFailed:NINED_TEXT(@"launch_err_resume", @"Failed to resume app")];
         Log(LOG_E, @"Failed to parse resume response");
         return FALSE;
     }

@@ -244,8 +244,12 @@ static const int bitrateTable[] = {
 
     self.resolutionDisplayView.layer.cornerRadius = 10;
     self.resolutionDisplayView.clipsToBounds = YES;
+#if !TARGET_OS_IOS
+    // 9D Mobile: no tap on iOS (it opened a Moonlight web page about custom resolutions;
+    // 9D Remote chooses the game frame before each launch)
     UITapGestureRecognizer *resolutionDisplayViewTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(resolutionDisplayViewTapped:)];
     [self.resolutionDisplayView addGestureRecognizer:resolutionDisplayViewTap];
+#endif
     
     _resolutionTable[0] = CGSizeMake(640, 360);
     _resolutionTable[1] = CGSizeMake(1280, 720);
@@ -343,7 +347,7 @@ static const int bitrateTable[] = {
     
     if (!VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC) || !(AVPlayer.availableHDRModes & AVPlayerHDRModeHDR10)) {
         [self.hdrSelector removeAllSegments];
-        [self.hdrSelector insertSegmentWithTitle:@"Unsupported on this device" atIndex:0 animated:NO];
+        [self.hdrSelector insertSegmentWithTitle:NINED_TEXT(@"set_hdr_unsupported", @"Unsupported on this device") atIndex:0 animated:NO];
         [self.hdrSelector setEnabled:NO];
     }
     else {
@@ -374,11 +378,99 @@ static const int bitrateTable[] = {
     [self updateBitrateText];
     [self updateResolutionDisplayViewText];
 #if TARGET_OS_IOS
+    [self localizeNineDStoryboardTexts];
     [self addNineDKeysSetting];
 #endif
 }
 
 #if TARGET_OS_IOS
+// 9D Mobile: the setting titles and choices come from the storyboards in English: show
+// them in the device's language (labels by their English text, segments per control)
+- (void) localizeNineDStoryboardTexts {
+    NSDictionary<NSString *, NSString *> *labelKeys = @{
+        @"Resolution": @"set_resolution",
+        @"Frame Rate": @"set_frame_rate",
+        @"Video Scaling": @"set_video_scaling",
+        @"Touch Mode": @"set_touch_mode",
+        @"On-Screen Controls": @"set_onscreen_controls",
+        @"Optimize Game Settings": @"set_optimize_games",
+        @"Multi-Controller Mode": @"set_multi_controller",
+        @"Swap A/B and X/Y Buttons": @"set_swap_abxy",
+        @"Play Audio on PC": @"set_audio_on_pc",
+        @"Preferred Codec": @"set_codec",
+        @"HDR (Beta)": @"set_hdr",
+        @"Frame Pacing Preference": @"set_frame_pacing",
+        @"Statistics Overlay": @"set_stats_overlay",
+    };
+    [self localizeNineDLabelsIn:self.view keys:labelKeys];
+
+    // "Full" is the full screen resolution in the resolution row, all controls elsewhere
+    [self localizeNineDSegments:self.resolutionSelector fullKey:@"set_res_full"];
+    [self localizeNineDSegments:self.videoScalingSelector fullKey:nil];
+    [self localizeNineDSegments:self.touchModeSelector fullKey:nil];
+    [self localizeNineDSegments:self.onscreenControlSelector fullKey:@"set_full"];
+    [self localizeNineDSegments:self.optimizeSettingsSelector fullKey:nil];
+    [self localizeNineDSegments:self.multiControllerSelector fullKey:nil];
+    [self localizeNineDSegments:self.swapABXYButtonsSelector fullKey:nil];
+    [self localizeNineDSegments:self.audioOnPCSelector fullKey:nil];
+    [self localizeNineDSegments:self.codecSelector fullKey:nil];
+    [self localizeNineDSegments:self.hdrSelector fullKey:nil];
+    [self localizeNineDSegments:self.framePacingSelector fullKey:nil];
+    [self localizeNineDSegments:self.statsOverlaySelector fullKey:nil];
+}
+
+- (void) localizeNineDLabelsIn:(UIView *)view keys:(NSDictionary<NSString *, NSString *> *)keys {
+    for (UIView *subview in view.subviews) {
+        if ([subview isKindOfClass:[UILabel class]]) {
+            UILabel *label = (UILabel *)subview;
+            NSString *key = label.text != nil ? keys[label.text] : nil;
+            if (key != nil) {
+                label.text = NineDText(key);
+                // Same frame as before: longer texts shrink a little instead of being cut
+                label.adjustsFontSizeToFitWidth = YES;
+                label.minimumScaleFactor = 0.7;
+            }
+        }
+        else if (![subview isKindOfClass:[UISegmentedControl class]] &&
+                 ![subview isKindOfClass:[UISlider class]]) {
+            [self localizeNineDLabelsIn:subview keys:keys];
+        }
+    }
+}
+
+- (void) localizeNineDSegments:(UISegmentedControl *)control fullKey:(NSString *)fullKey {
+    if (control == nil) {
+        return;
+    }
+    NSDictionary<NSString *, NSString *> *keys = @{
+        @"No": @"nd_no",
+        @"Yes": @"nd_yes",
+        @"Safe Area": @"set_res_safe_area",
+        @"Custom": @"set_res_custom",
+        @"Fit": @"set_scale_fit",
+        @"Fill": @"set_scale_fill",
+        @"Stretch": @"set_scale_stretch",
+        @"Touchpad": @"set_touchpad",
+        @"Touchscreen": @"set_touchscreen",
+        @"Off": @"set_off",
+        @"Auto": @"set_auto",
+        @"Simple": @"set_simple",
+        @"Single": @"set_single",
+        @"Lowest Latency": @"set_lowest_latency",
+        @"Smoothest Video": @"set_smoothest_video",
+    };
+    for (NSUInteger i = 0; i < control.numberOfSegments; i++) {
+        NSString *title = [control titleForSegmentAtIndex:i];
+        if (title == nil) {
+            continue;
+        }
+        NSString *key = [title isEqualToString:@"Full"] ? fullKey : keys[title];
+        if (key != nil) {
+            [control setTitle:NineDText(key) forSegmentAtIndex:i];
+        }
+    }
+}
+
 // 9D Mobile: the 9D settings, added below the last setting and styled like the others
 - (void) addNineDKeysSetting {
     _nineDKeysSelector = [self addNineDRowWithTitle:NineDText(@"title_checkbox_show_9d_keys")
@@ -570,10 +662,10 @@ static const int bitrateTable[] = {
 }
 
 - (void) promptCustomResolutionDialog {
-    UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"Enter Custom Resolution" message:nil preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alertController = [UIAlertController alertControllerWithTitle:NINED_TEXT(@"custom_res_enter", @"Enter Custom Resolution") message:nil preferredStyle:UIAlertControllerStyleAlert];
 
     [alertController addTextFieldWithConfigurationHandler:^(UITextField *textField) {
-        textField.placeholder = @"Video Width";
+        textField.placeholder = NINED_TEXT(@"custom_res_width", @"Video Width");
         textField.clearButtonMode = UITextFieldViewModeWhileEditing;
         textField.keyboardType = UIKeyboardTypeNumberPad;
         
@@ -586,7 +678,7 @@ static const int bitrateTable[] = {
     }];
 
     [alertController addTextFieldWithConfigurationHandler:^(UITextField *textField) {
-        textField.placeholder = @"Video Height";
+        textField.placeholder = NINED_TEXT(@"custom_res_height", @"Video Height");
         textField.clearButtonMode = UITextFieldViewModeWhileEditing;
         textField.keyboardType = UIKeyboardTypeNumberPad;
         
@@ -598,7 +690,7 @@ static const int bitrateTable[] = {
         }
     }];
 
-    [alertController addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    [alertController addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"nd_ok", @"OK") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         NSArray * textfields = alertController.textFields;
         UITextField *widthField = textfields[0];
         UITextField *heightField = textfields[1];
@@ -641,11 +733,11 @@ static const int bitrateTable[] = {
 #else
         UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"Custom Resolution Selected" message: @"Custom resolutions are not officially supported by GeForce Experience, so it will not set your host display resolution. You will need to set it manually while in game.\n\nResolutions that are not supported by your client or host PC may cause streaming errors." preferredStyle:UIAlertControllerStyleAlert];
 #endif
-        [alertController addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [alertController addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"nd_ok", @"OK") style:UIAlertActionStyleDefault handler:nil]];
         [self presentViewController:alertController animated:YES completion:nil];
     }]];
 
-    [alertController addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+    [alertController addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"nd_cancel", @"Cancel") style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
         // Restore the previous selection
         [self.resolutionSelector setSelectedSegmentIndex:self->_lastSelectedResolutionIndex];
     }]];
@@ -653,12 +745,15 @@ static const int bitrateTable[] = {
     [self presentViewController:alertController animated:YES completion:nil];
 }
 
+#if !TARGET_OS_IOS
+// 9D Mobile: not used on iOS (see viewDidLoad)
 - (void)resolutionDisplayViewTapped:(UITapGestureRecognizer *)sender {
     NSURL *url = [NSURL URLWithString:@"https://moonlight-stream.org/custom-resolution"];
     if ([[UIApplication sharedApplication] canOpenURL:url]) {
         [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
     }
 }
+#endif
 
 - (void) updateResolutionDisplayViewText {
     NSInteger width = [self getChosenStreamWidth];
@@ -672,7 +767,7 @@ static const int bitrateTable[] = {
         [subview removeFromSuperview];
     }
     UILabel *label1 = [[UILabel alloc] init];
-    label1.text = @"Set PC/Game resolution: ";
+    label1.text = NINED_TEXT(@"set_res_display", @"Set PC/Game resolution: ");
     label1.font = [UIFont systemFontOfSize:fontSize];
     [label1 sizeToFit];
     label1.frame = CGRectMake(padding, (viewFrameHeight - label1.frame.size.height) / 2, label1.frame.size.width, label1.frame.size.height);
@@ -694,7 +789,7 @@ static const int bitrateTable[] = {
 
 - (void) updateBitrateText {
     // Display bitrate in Mbps
-    [self.bitrateLabel setText:[NSString stringWithFormat:bitrateFormat, _bitrate / 1000.]];
+    [self.bitrateLabel setText:[NSString stringWithFormat:NINED_TEXT(@"set_bitrate", bitrateFormat), _bitrate / 1000.]];
 }
 
 - (NSInteger) getChosenFrameRate {

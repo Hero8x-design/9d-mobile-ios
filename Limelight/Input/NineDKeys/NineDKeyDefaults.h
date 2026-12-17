@@ -65,6 +65,9 @@ FOUNDATION_EXPORT NSString *NineDText(NSString *key);
 // YES on an iPad (or the iPad simulator). Safe on any thread.
 FOUNDATION_EXPORT BOOL NineDIsPad(void);
 
+// Help page opened by the "Help" / "Connection Help" buttons (same as Android nd_url_help)
+#define NINED_URL_HELP @"https://ninedragons.online/"
+
 // Revisions of the default layout (saved positions equal to an older default are
 // recognised as never moved by hand)
 // 1 = first layout (Near / Far right of the Camera pad, no Client key)

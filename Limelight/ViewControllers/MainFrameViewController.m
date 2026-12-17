@@ -170,7 +170,7 @@ static NSMutableSet* hostList;
                                                                    preferredStyle:UIAlertControllerStyleAlert];
 #endif
     [Utils addHelpOptionToDialog:failedDialog];
-    [failedDialog addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [failedDialog addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"nd_ok", @"OK") style:UIAlertActionStyleDefault handler:nil]];
     
     [_discMan startDiscovery];
     
@@ -363,11 +363,11 @@ static NSMutableSet* hostList;
                     return;
                 }
                 
-                UIAlertController* applistAlert = [UIAlertController alertControllerWithTitle:@"Connection Interrupted"
+                UIAlertController* applistAlert = [UIAlertController alertControllerWithTitle:NINED_TEXT(@"conn_interrupted_title", @"Connection Interrupted")
                                                                                       message:appListResp.statusMessage
                                                                                preferredStyle:UIAlertControllerStyleAlert];
                 [Utils addHelpOptionToDialog:applistAlert];
-                [applistAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                [applistAlert addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"nd_ok", @"OK") style:UIAlertActionStyleDefault handler:nil]];
                 [self hideLoadingFrame: ^{
                     [self showHostSelectionView];
                     [[self activeViewController] presentViewController:applistAlert animated:YES completion:nil];
@@ -527,11 +527,11 @@ static NSMutableSet* hostList;
 }
 
 - (void)displayDnsFailedDialog {
-    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Network Error"
-                                                                   message:@"Failed to resolve host."
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:NINED_TEXT(@"net_error_title", @"Network Error")
+                                                                   message:NINED_TEXT(@"err_dns_failed", @"Failed to resolve host.")
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [Utils addHelpOptionToDialog:alert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"nd_ok", @"OK") style:UIAlertActionStyleDefault handler:nil]];
     [[self activeViewController] presentViewController:alert animated:YES completion:nil];
 }
 
@@ -610,11 +610,11 @@ static NSMutableSet* hostList;
                         return;
                     }
                     
-                    UIAlertController* applistAlert = [UIAlertController alertControllerWithTitle:@"Connection Failed"
+                    UIAlertController* applistAlert = [UIAlertController alertControllerWithTitle:NINED_TEXT(@"conn_failed_title", @"Connection Failed")
                                                                             message:serverInfoResp.statusMessage
                                                                                    preferredStyle:UIAlertControllerStyleAlert];
                     [Utils addHelpOptionToDialog:applistAlert];
-                    [applistAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                    [applistAlert addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"nd_ok", @"OK") style:UIAlertActionStyleDefault handler:nil]];
                     
                     // Only display an alert if this was the result of a real
                     // user action, not just passively entering the foreground again
@@ -709,20 +709,20 @@ static NSMutableSet* hostList;
     
     switch (host.state) {
         case StateOffline:
-            message = @"Offline";
+            message = NINED_TEXT(@"host_offline", @"Offline");
             break;
-            
+
         case StateOnline:
             if (host.pairState == PairStatePaired) {
-                message = @"Online - Paired";
+                message = NINED_TEXT(@"host_online_paired", @"Online - Paired");
             }
             else {
-                message = @"Online - Not Paired";
+                message = NINED_TEXT(@"host_online_unpaired", @"Online - Not Paired");
             }
             break;
-        
+
         case StateUnknown:
-            message = @"Connecting";
+            message = NINED_TEXT(@"host_connecting", @"Connecting");
             break;
             
         default:
@@ -731,16 +731,16 @@ static NSMutableSet* hostList;
     
     UIAlertController* longClickAlert = [UIAlertController alertControllerWithTitle:host.name message:message preferredStyle:UIAlertControllerStyleActionSheet];
     if (host.state != StateOnline) {
-        [longClickAlert addAction:[UIAlertAction actionWithTitle:@"Wake PC" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+        [longClickAlert addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"host_wake", @"Wake PC") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
             UIAlertController* wolAlert = [UIAlertController alertControllerWithTitle:@"Wake-On-LAN" message:@"" preferredStyle:UIAlertControllerStyleAlert];
-            [wolAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+            [wolAlert addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"nd_ok", @"OK") style:UIAlertActionStyleDefault handler:nil]];
             if (host.mac == nil || [host.mac isEqualToString:@"00:00:00:00:00:00"]) {
-                wolAlert.message = @"Host MAC unknown, unable to send WOL Packet";
+                wolAlert.message = NINED_TEXT(@"wol_no_mac", @"Host MAC unknown, unable to send WOL Packet");
             } else {
                 dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
                     [WakeOnLanManager wakeHost:host];
                 });
-                wolAlert.message = @"Successfully sent wake-up request. It may take a few moments for the PC to wake. If it never wakes up, ensure it's properly configured for Wake-on-LAN.";
+                wolAlert.message = NINED_TEXT(@"wol_sent", @"Successfully sent wake-up request. It may take a few moments for the PC to wake. If it never wakes up, ensure it's properly configured for Wake-on-LAN.");
             }
             [[self activeViewController] presentViewController:wolAlert animated:YES completion:nil];
         }]];
@@ -763,7 +763,7 @@ static NSMutableSet* hostList;
         }
 #endif
     }
-    [longClickAlert addAction:[UIAlertAction actionWithTitle:@"Test Network" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+    [longClickAlert addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"net_test_button", @"Test Network") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
         [self showLoadingFrame:^{
             dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
                 // Perform the network test on a GCD worker thread. It may take a while.
@@ -802,7 +802,7 @@ static NSMutableSet* hostList;
 #endif
 
                         UIAlertController* netTestAlert = [UIAlertController alertControllerWithTitle:netTestTitle message:message preferredStyle:UIAlertControllerStyleAlert];
-                        [netTestAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                        [netTestAlert addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"nd_ok", @"OK") style:UIAlertActionStyleDefault handler:nil]];
                         [[self activeViewController] presentViewController:netTestAlert animated:YES completion:nil];
                     }];
                 });
@@ -817,12 +817,19 @@ static NSMutableSet* hostList;
             [Utils launchUrl:@"https://github.com/moonlight-stream/moonlight-docs/wiki/NVIDIA-GameStream-End-Of-Service-Announcement-FAQ"];
         }]];
 #endif
+#if TARGET_OS_IOS
+        // 9D Mobile: help is the 9D website (same page as the Android app's Help)
+        [longClickAlert addAction:[UIAlertAction actionWithTitle:NineDText(@"conn_help") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+            [Utils launchUrl:NINED_URL_HELP];
+        }]];
+#else
         [longClickAlert addAction:[UIAlertAction actionWithTitle:@"Connection Help" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
             [Utils launchUrl:@"https://github.com/moonlight-stream/moonlight-docs/wiki/Troubleshooting"];
         }]];
+#endif
     }
 #endif
-    [longClickAlert addAction:[UIAlertAction actionWithTitle:@"Remove Host" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
+    [longClickAlert addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"host_remove", @"Remove Host") style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
         [self->_discMan removeHostFromDiscovery:host];
         DataManager* dataMan = [[DataManager alloc] init];
         [dataMan removeHost:host];
@@ -832,7 +839,7 @@ static NSMutableSet* hostList;
         }
         
     }]];
-    [longClickAlert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [longClickAlert addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"nd_cancel", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
     
     // these two lines are required for iPad support of UIAlertSheet
     longClickAlert.popoverPresentationController.sourceView = view;
@@ -1125,14 +1132,14 @@ static NSMutableSet* hostList;
 
     if (currentApp == nil || [app.id isEqualToString:currentApp.id]) {
         if (app.hidden) {
-            message = @"Hidden";
+            message = NINED_TEXT(@"app_hidden", @"Hidden");
         }
         else {
             message = @"";
         }
     }
     else {
-        message = [NSString stringWithFormat:@"%@ is currently running", currentApp.name];
+        message = [NSString stringWithFormat:NINED_TEXT(@"app_running", @"%@ is currently running"), currentApp.name];
     }
     
     UIAlertController* alertController = [UIAlertController
@@ -1142,7 +1149,7 @@ static NSMutableSet* hostList;
     
     if (allowLaunchOrResume) {
         [alertController addAction:[UIAlertAction
-                                    actionWithTitle:currentApp == nil ? @"Launch App" : ([app.id isEqualToString:currentApp.id] ? @"Resume App" : @"Resume Running App") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+                                    actionWithTitle:currentApp == nil ? NINED_TEXT(@"app_launch", @"Launch App") : ([app.id isEqualToString:currentApp.id] ? NINED_TEXT(@"app_resume", @"Resume App") : NINED_TEXT(@"app_resume_running", @"Resume Running App")) style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
 #if TARGET_OS_IOS
             // 9D Mobile: a fresh launch asks for the game frame, a resume keeps the session's
             if (currentApp != nil) {
@@ -1173,7 +1180,7 @@ static NSMutableSet* hostList;
 
     if (currentApp != nil) {
         [alertController addAction:[UIAlertAction actionWithTitle:
-                                    [app.id isEqualToString:currentApp.id] ? @"Quit App" : @"Quit Running App and Start" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action){
+                                    [app.id isEqualToString:currentApp.id] ? NINED_TEXT(@"app_quit", @"Quit App") : NINED_TEXT(@"app_quit_and_start", @"Quit Running App and Start") style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action){
                                         Log(LOG_I, @"Quitting application: %@", currentApp.name);
                                         [self showLoadingFrame: ^{
                                             dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
@@ -1203,11 +1210,11 @@ static NSMutableSet* hostList;
 
                                                 // If it fails, display an error and stop the current operation
                                                 if (quitResponse.statusCode != 200) {
-                                                    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Quitting App Failed"
-                                                                                                message:@"Failed to quit app. If this app was started by "
-                                                             "another device, you'll need to quit from that device."
+                                                    UIAlertController* alert = [UIAlertController alertControllerWithTitle:NINED_TEXT(@"app_quit_failed_title", @"Quitting App Failed")
+                                                                                                message:NINED_TEXT(@"app_quit_failed_msg", @"Failed to quit app. If this app was started by "
+                                                             "another device, you'll need to quit from that device.")
                                                                                          preferredStyle:UIAlertControllerStyleAlert];
-                                                    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                                                    [alert addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"nd_ok", @"OK") style:UIAlertActionStyleDefault handler:nil]];
                                                     dispatch_async(dispatch_get_main_queue(), ^{
                                                         [self updateAppsForHost:app.host];
                                                         [self hideLoadingFrame: ^{
@@ -1267,7 +1274,7 @@ static NSMutableSet* hostList;
     }
 #endif
 
-    [alertController addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [alertController addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"nd_cancel", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
 
     // these two lines are required for iPad support of UIAlertSheet
     alertController.popoverPresentationController.sourceView = view;
@@ -1429,7 +1436,7 @@ static NSMutableSet* hostList;
     _settingsButton.image = [UIImage systemImageNamed:@"gearshape"];
 #endif
     _settingsButton.title = nil;
-    _settingsButton.accessibilityLabel = @"Settings";
+    _settingsButton.accessibilityLabel = NINED_TEXT(@"nd_settings", @"Settings");
         
 #if !TARGET_OS_TV
     // Set the side bar button action. When it's tapped, it'll show the sidebar.

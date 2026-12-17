@@ -8,6 +8,10 @@
 
 #import "Utils.h"
 
+#if TARGET_OS_IOS
+#import "NineDKeyDefaults.h"
+#endif
+
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <netdb.h>
@@ -70,7 +74,12 @@
 #endif
 
 + (void) addHelpOptionToDialog:(UIAlertController*)dialog {
-#if !TARGET_OS_TV
+#if TARGET_OS_IOS
+    // 9D Mobile: help is the 9D website (same page as the Android app's Help)
+    [dialog addAction:[UIAlertAction actionWithTitle:NineDText(@"help_button") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+        [Utils launchUrl:NINED_URL_HELP];
+    }]];
+#elif !TARGET_OS_TV
     // tvOS doesn't have a browser
     [dialog addAction:[UIAlertAction actionWithTitle:@"Help" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
         [Utils launchUrl:@"https://github.com/moonlight-stream/moonlight-docs/wiki/Troubleshooting"];

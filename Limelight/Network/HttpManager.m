@@ -129,7 +129,7 @@
     if (!request.request) {
         if (request.response) {
             request.response.statusCode = EHOSTDOWN;
-            request.response.statusMessage = @"Host is unreachable";
+            request.response.statusMessage = NINED_TEXT(@"err_host_unreachable", @"Host is unreachable");
         }
         
         return;
@@ -212,7 +212,7 @@
             if (error != NULL) {
                 *error = [NSError errorWithDomain:NSURLErrorDomain
                                              code:NSURLErrorCannotConnectToHost
-                                         userInfo:@{NSLocalizedDescriptionKey: @"Host is unreachable"}];
+                                         userInfo:@{NSLocalizedDescriptionKey: NINED_TEXT(@"err_host_unreachable", @"Host is unreachable")}];
             }
             return nil;
         }
@@ -220,7 +220,7 @@
             if (error != NULL) {
                 *error = [NSError errorWithDomain:NSURLErrorDomain
                                              code:NSURLErrorServerCertificateUntrusted
-                                         userInfo:@{NSLocalizedDescriptionKey: @"Server certificate missing"}];
+                                         userInfo:@{NSLocalizedDescriptionKey: NINED_TEXT(@"err_cert_missing", @"Server certificate missing")}];
             }
             return nil;
         }
@@ -240,7 +240,7 @@
         if (error != NULL) {
             *error = [NSError errorWithDomain:NSURLErrorDomain
                                          code:NSURLErrorBadURL
-                                     userInfo:@{NSLocalizedDescriptionKey: @"Invalid request URL"}];
+                                     userInfo:@{NSLocalizedDescriptionKey: NINED_TEXT(@"err_bad_url", @"Invalid request URL")}];
         }
         return nil;
     }
@@ -297,7 +297,7 @@
         if (certMismatch) {
             respError = [NSError errorWithDomain:NSURLErrorDomain
                                             code:NSURLErrorServerCertificateUntrusted
-                                        userInfo:@{NSLocalizedDescriptionKey: @"Server certificate mismatch"}];
+                                        userInfo:@{NSLocalizedDescriptionKey: NINED_TEXT(@"err_cert_mismatch", @"Server certificate mismatch")}];
         }
         if (error != NULL) {
             *error = respError;

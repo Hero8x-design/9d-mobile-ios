@@ -91,7 +91,7 @@ static NSString* NineDManualDeviceName(NSString* name) {
     NSString* PIN = _presetPin.length > 0 ? _presetPin : [self generatePIN];
     [_callback startPairing:PIN];
     if (PIN == nil) {
-        [_callback pairFailed:@"Failed to generate PIN"];
+        [_callback pairFailed:NINED_TEXT(@"pair_err_pin", @"Failed to generate PIN")];
         return;
     }
     
@@ -102,7 +102,7 @@ static NSString* NineDManualDeviceName(NSString* name) {
         if (![[serverInfoResp getStringTag:@"PairStatus"] isEqual:@"1"]) {
             NSString* appversion = [serverInfoResp getStringTag:@"appversion"];
             if (appversion == nil || [appversion length] == 0) {
-                [_callback pairFailed:@"Missing XML element"];
+                [_callback pairFailed:NINED_TEXT(@"pair_err_xml", @"Missing XML element")];
                 return;
             }
             [self initiatePairWithPin:PIN forAppVersion:appversion withState:[serverInfoResp getStringTag:@"state"]];
@@ -145,7 +145,7 @@ static NSString* NineDManualDeviceName(NSString* name) {
     NSString* clientCertPem = _clientCert != nil ? [[NSString alloc] initWithData:_clientCert encoding:NSUTF8StringEncoding] : nil;
     NSString* clientKeyPem = clientKeyData != nil ? [[NSString alloc] initWithData:clientKeyData encoding:NSUTF8StringEncoding] : nil;
     if (clientCertPem == nil || clientKeyPem == nil) {
-        [self finishPairing:bgId withError:@"Failed to load client certificate or key"];
+        [self finishPairing:bgId withError:NINED_TEXT(@"pair_err_client_cert", @"Failed to load client certificate or key")];
         return;
     }
 
@@ -188,7 +188,7 @@ static NSString* NineDManualDeviceName(NSString* name) {
 
     PPAIRING_CONTEXT ctx = LiAllocatePairingContext(&config);
     if (ctx == NULL) {
-        [self finishPairing:bgId withError:@"Failed to initialize pairing"];
+        [self finishPairing:bgId withError:NINED_TEXT(@"pair_err_init", @"Failed to initialize pairing")];
         return;
     }
 
@@ -216,7 +216,7 @@ static NSString* NineDManualDeviceName(NSString* name) {
             if (unverifiedServerCert == nil) {
                 Log(LOG_E, @"Failed to parse plaincert");
                 if (transportError == nil) {
-                    transportError = @"Server certificate invalid";
+                    transportError = NINED_TEXT(@"err_cert_invalid", @"Server certificate invalid");
                 }
                 LiFreeHttpRequestData(req);
                 continue;
@@ -226,7 +226,7 @@ static NSString* NineDManualDeviceName(NSString* name) {
         if (req->useHttps && unverifiedServerCert == nil) {
             Log(LOG_E, @"Missing unverified server certificate for HTTPS pairing request");
             if (transportError == nil) {
-                transportError = @"Server certificate missing";
+                transportError = NINED_TEXT(@"err_cert_missing", @"Server certificate missing");
             }
             LiFreeHttpRequestData(req);
             continue;
@@ -264,7 +264,7 @@ static NSString* NineDManualDeviceName(NSString* name) {
     switch (status) {
         case LI_PS_OK:
             if (unverifiedServerCert == nil) {
-                [self finishPairing:bgId withError:@"Server certificate missing"];
+                [self finishPairing:bgId withError:NINED_TEXT(@"err_cert_missing", @"Server certificate missing")];
             } else {
                 [self finishPairing:bgId withSuccess:unverifiedServerCert];
             }
@@ -276,25 +276,25 @@ static NSString* NineDManualDeviceName(NSString* name) {
             [self finishPairing:bgId withError:PairManagerBusyError];
             break;
         case LI_PS_CRYPTO_ERROR:
-            [self finishPairing:bgId withError:@"Pairing failed due to a cryptographic error"];
+            [self finishPairing:bgId withError:NINED_TEXT(@"pair_err_crypto", @"Pairing failed due to a cryptographic error")];
             break;
         case LI_PS_INVALID_RESP:
-            [self finishPairing:bgId withError:@"Invalid response from server"];
+            [self finishPairing:bgId withError:NINED_TEXT(@"pair_err_invalid_resp", @"Invalid response from server")];
             break;
         case LI_PS_MISSING_RESP:
-            [self finishPairing:bgId withError:(transportError != nil ? transportError : @"No response from server")];
+            [self finishPairing:bgId withError:(transportError != nil ? transportError : NINED_TEXT(@"pair_err_no_resp", @"No response from server"))];
             break;
         case LI_PS_SERVER_ERROR:
             // GFE does not allow pairing while a server is busy, but Sunshine does. We give it a try and display the busy error if it fails.
             if ([state containsString:@"MJOLNIR"] && [state hasSuffix:@"_SERVER_BUSY"]) {
-                [self finishPairing:bgId withError:@"You cannot pair while a previous session is still running on the host PC. Quit any running games or reboot the host PC, then try pairing again."];
+                [self finishPairing:bgId withError:NINED_TEXT(@"pair_err_session_running", @"You cannot pair while a previous session is still running on the host PC. Quit any running games or reboot the host PC, then try pairing again.")];
             } else {
-                [self finishPairing:bgId withError:@"Pairing was declined by the target."];
+                [self finishPairing:bgId withError:NINED_TEXT(@"pair_err_declined", @"Pairing was declined by the target.")];
             }
             break;
         case LI_PS_FAILED:
         default:
-            [self finishPairing:bgId withError:@"Pairing failed"];
+            [self finishPairing:bgId withError:NINED_TEXT(@"pair_err_failed", @"Pairing failed")];
             break;
     }
 }

@@ -21,4 +21,14 @@
 #import <Foundation/Foundation.h>
 #import <CoreData/CoreData.h>
 #import "Logger.h"
+
+// 9D Mobile: player-visible text in code shared with the tvOS app. On iOS it is the 9D text
+// in the device's language (NineDText in NineDKeyDefaults.m, Vietnamese / English); tvOS has
+// no 9D texts and keeps the original English text.
+#if TARGET_OS_IOS
+FOUNDATION_EXPORT NSString *NineDText(NSString *key);
+#define NINED_TEXT(key, english) NineDText(key)
+#else
+#define NINED_TEXT(key, english) (english)
+#endif
 #endif

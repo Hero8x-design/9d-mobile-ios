@@ -665,7 +665,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         NSString* message;
         
         if (portTestResults != ML_TEST_RESULT_INCONCLUSIVE && portTestResults != 0) {
-            title = @"Connection Error";
+            title = NINED_TEXT(@"conn_error_title", @"Connection Error");
 #if TARGET_OS_IOS
             // 9D Mobile: neutral wording, in the device's language
             title = NineDText(@"conn_error_title");
@@ -681,23 +681,26 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
                     return;
                     
                 case ML_ERROR_NO_VIDEO_TRAFFIC:
-                    title = @"Connection Error";
-                    message = @"No video received from host.";
+                    title = NINED_TEXT(@"conn_error_title", @"Connection Error");
+                    message = NINED_TEXT(@"err_no_video", @"No video received from host.");
                     if (portFlags != 0) {
                         char failingPorts[256];
                         LiStringifyPortFlags(portFlags, "\n", failingPorts, sizeof(failingPorts));
-                        message = [message stringByAppendingString:[NSString stringWithFormat:@"\n\nCheck your firewall and port forwarding rules for port(s):\n%s", failingPorts]];
+                        NSString* ports = [NSString stringWithUTF8String:failingPorts];
+                        message = [message stringByAppendingFormat:@"\n\n%@",
+                                   [NSString stringWithFormat:NINED_TEXT(@"err_check_ports", @"Check your firewall and port forwarding rules for port(s):\n%@"),
+                                    ports != nil ? ports : @""]];
                     }
                     break;
-                    
+
                 case ML_ERROR_NO_VIDEO_FRAME:
-                    title = @"Connection Error";
-                    message = @"Your network connection isn't performing well. Reduce your video bitrate setting or try a faster connection.";
+                    title = NINED_TEXT(@"conn_error_title", @"Connection Error");
+                    message = NINED_TEXT(@"err_slow_network", @"Your network connection isn't performing well. Reduce your video bitrate setting or try a faster connection.");
                     break;
-                    
+
                 case ML_ERROR_UNEXPECTED_EARLY_TERMINATION:
                 case ML_ERROR_PROTECTED_CONTENT:
-                    title = @"Connection Error";
+                    title = NINED_TEXT(@"conn_error_title", @"Connection Error");
 #if TARGET_OS_IOS
                     // 9D Mobile: neutral wording, in the device's language
                     title = NineDText(@"conn_error_title");
@@ -708,8 +711,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
                     break;
                     
                 case ML_ERROR_FRAME_CONVERSION:
-                    title = @"Connection Error";
-                    message = @"The host PC reported a fatal video encoding error.\n\nTry disabling HDR mode, changing the streaming resolution, or changing your host PC's display resolution.";
+                    title = NINED_TEXT(@"conn_error_title", @"Connection Error");
+                    message = NINED_TEXT(@"err_frame_conversion", @"The host PC reported a fatal video encoding error.\n\nTry disabling HDR mode, changing the streaming resolution, or changing your host PC's display resolution.");
                     break;
                     
                 default:
@@ -724,8 +727,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
                         errorString = [NSString stringWithFormat:@"%d", errorCode];
                     }
                     
-                    title = @"Connection Terminated";
-                    message = [NSString stringWithFormat: @"The connection was terminated\n\nError code: %@", errorString];
+                    title = NINED_TEXT(@"conn_terminated_title", @"Connection Terminated");
+                    message = [NSString stringWithFormat:NINED_TEXT(@"conn_terminated_msg", @"The connection was terminated\n\nError code: %@"), errorString];
                     break;
                 }
             }
@@ -735,7 +738,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
                                                                               message:message
                                                                        preferredStyle:UIAlertControllerStyleAlert];
         [Utils addHelpOptionToDialog:conTermAlert];
-        [conTermAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+        [conTermAlert addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"nd_ok", @"OK") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
             [self returnToMainFrame];
         }]];
         [self presentViewController:conTermAlert animated:YES completion:nil];
@@ -747,7 +750,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 - (void) stageStarting:(const char*)stageName {
     Log(LOG_I, @"Starting %s", stageName);
     dispatch_async(dispatch_get_main_queue(), ^{
-        NSString* lowerCase = [NSString stringWithFormat:@"%s in progress...", stageName];
+        NSString* stage = [NSString stringWithUTF8String:stageName];
+        NSString* lowerCase = [NSString stringWithFormat:NINED_TEXT(@"stream_stage", @"%@ in progress..."), stage != nil ? stage : @""];
         NSString* titleCase = [[[lowerCase substringToIndex:1] uppercaseString] stringByAppendingString:[lowerCase substringFromIndex:1]];
         [self->_stageLabel setText:titleCase];
         [self->_stageLabel sizeToFit];
@@ -770,11 +774,15 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         self->_nineDConnected = NO;
 #endif
 
-        NSString* message = [NSString stringWithFormat:@"%s failed with error %d", stageName, errorCode];
+        NSString* stage = [NSString stringWithUTF8String:stageName];
+        NSString* message = [NSString stringWithFormat:NINED_TEXT(@"stage_failed", @"%@ failed with error %d"), stage != nil ? stage : @"", errorCode];
         if (portTestFlags != 0) {
             char failingPorts[256];
             LiStringifyPortFlags(portTestFlags, "\n", failingPorts, sizeof(failingPorts));
-            message = [message stringByAppendingString:[NSString stringWithFormat:@"\n\nCheck your firewall and port forwarding rules for port(s):\n%s", failingPorts]];
+            NSString* ports = [NSString stringWithUTF8String:failingPorts];
+            message = [message stringByAppendingFormat:@"\n\n%@",
+                       [NSString stringWithFormat:NINED_TEXT(@"err_check_ports", @"Check your firewall and port forwarding rules for port(s):\n%@"),
+                        ports != nil ? ports : @""]];
         }
         if (portTestResults != ML_TEST_RESULT_INCONCLUSIVE && portTestResults != 0) {
 #if TARGET_OS_IOS
@@ -785,11 +793,11 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 #endif
         }
         
-        UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Connection Failed"
+        UIAlertController* alert = [UIAlertController alertControllerWithTitle:NINED_TEXT(@"conn_failed_title", @"Connection Failed")
                                                                        message:message
                                                                 preferredStyle:UIAlertControllerStyleAlert];
         [Utils addHelpOptionToDialog:alert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+        [alert addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"nd_ok", @"OK") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
             [self returnToMainFrame];
         }]];
         [self presentViewController:alert animated:YES completion:nil];
@@ -808,11 +816,11 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         self->_nineDConnected = NO;
 #endif
 
-        UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Connection Error"
+        UIAlertController* alert = [UIAlertController alertControllerWithTitle:NINED_TEXT(@"conn_error_title", @"Connection Error")
                                                                        message:message
                                                                 preferredStyle:UIAlertControllerStyleAlert];
         [Utils addHelpOptionToDialog:alert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+        [alert addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"nd_ok", @"OK") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
             [self returnToMainFrame];
         }]];
         [self presentViewController:alert animated:YES completion:nil];
@@ -884,10 +892,10 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
                 
             case CONN_STATUS_POOR:
                 if (self->_streamConfig.bitRate > 5000) {
-                    [self updateOverlayText:@"Slow connection to PC\nReduce your bitrate"];
+                    [self updateOverlayText:NINED_TEXT(@"conn_slow", @"Slow connection to PC\nReduce your bitrate")];
                 }
                 else {
-                    [self updateOverlayText:@"Poor connection to PC"];
+                    [self updateOverlayText:NINED_TEXT(@"conn_poor", @"Poor connection to PC")];
                 }
                 break;
         }

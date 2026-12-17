@@ -56,7 +56,7 @@ static const char* TAG_APP_INSTALL_PATH = "AppInstallPath";
         xmlFree(statusMsgXml);
     }
     else {
-        statusMsg = @"Server Error";
+        statusMsg = NINED_TEXT(@"err_server", @"Server Error");
     }
     self.statusMessage = statusMsg;
     
