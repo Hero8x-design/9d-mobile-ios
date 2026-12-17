@@ -34,7 +34,13 @@
     
     // We might get an IPv4 loopback address if we're using GS IPv6 Forwarder
     NSString *lanAddr = [[self getStringTag:TAG_LOCAL_IP] trim];
-    if (![lanAddr hasPrefix:@"127."]) {
+    if ([Utils isTailscaleAddress:lanAddr]) {
+        // 9D Mobile: Sunshine reports the address the request arrived on, so a reply over
+        // Tailscale gives the PC's 100.64/10 address here. Keep the existing (LAN) local
+        // address so that LAN stays first in polling and streaming when back home; the
+        // Tailscale address is already stored as the PC's address / external address.
+    }
+    else if (![lanAddr hasPrefix:@"127."]) {
         unsigned short localPort;
         
         // If we reached this host through this port, store our port there
