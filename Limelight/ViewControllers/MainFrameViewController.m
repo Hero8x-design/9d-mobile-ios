@@ -753,8 +753,12 @@ static NSMutableSet* hostList;
         case StateOffline:
             message = NINED_TEXT(@"host_offline", @"Offline");
 #if TARGET_OS_IOS
-            // 9D Mobile: say why, as far as it is known
-            if (host.nineDLanDenied) {
+            // 9D Mobile: say why, as far as it is known. A PC scanned by an older build while
+            // Tailscale was on has only Tailscale addresses: only a new scan gives it a LAN one
+            if (![Utils isPrivateLanAddress:host.localAddress] && ![Utils isPrivateLanAddress:host.address]) {
+                message = [NSString stringWithFormat:@"%@\n\n%@", message, NineDText(@"offline_no_lan_address")];
+            }
+            else if (host.nineDLanDenied) {
                 message = [NSString stringWithFormat:@"%@\n\n%@", message, NineDText(@"lan_denied")];
             }
 #if defined(NINED_LINK)

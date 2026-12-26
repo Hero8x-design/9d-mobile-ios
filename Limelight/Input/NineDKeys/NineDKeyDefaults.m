@@ -230,6 +230,7 @@ static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
         @"conn_poor": @"Poor connection to PC",
         @"host_offline": @"Offline",
         // Under "Offline" in the menu of a PC
+        @"offline_no_lan_address": @"This PC was saved without its home Wi-Fi address, so the app cannot find it at home without Tailscale. At home, open the 9D launcher on the PC, press \"Play on your phone\" and scan its QR code once more with Scan QR. You do not need to remove the PC first.\n\nAway from home, use \"Play away from home\".",
         @"offline_other_network": @"This device and the PC may be on different networks (a second router in the house counts too). \"Play away from home\" works across networks: turn it on and choose your PC.\n\nOn the same Wi-Fi: check that the PC is on and that Local Network is on for 9D Remote in Settings.",
         // iOS itself refused the connection (also after a failed QR scan)
         @"lan_denied": @"iOS does not let 9D Remote reach your PC on the Wi-Fi. Open Settings and turn on Local Network for 9D Remote.",
@@ -492,6 +493,7 @@ static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
         @"conn_poor": @"Kết nối tới PC kém",
         @"host_offline": @"Ngoại tuyến",
         // Dưới chữ "Ngoại tuyến" trong menu của PC
+        @"offline_no_lan_address": @"PC này được lưu mà chưa có địa chỉ Wi-Fi nhà, nên ở nhà tắt Tailscale thì app không tìm thấy. Ở nhà, hãy mở launcher 9D trên PC, bấm \"Chơi trên điện thoại\" rồi bấm Quét QR để quét lại mã một lần. Không cần xóa PC.\n\nKhi ra ngoài thì dùng \"Chơi ngoài nhà\".",
         @"offline_other_network": @"Máy này và PC có thể đang ở hai mạng khác nhau (trong nhà có cục phát Wi-Fi thứ hai cũng tính). \"Chơi ngoài nhà\" chơi được khi khác mạng: hãy bật lên và chọn PC của bạn.\n\nNếu đang cùng Wi-Fi: kiểm tra PC đã mở và trong Cài đặt, mục Mạng cục bộ của 9D Remote đang bật.",
         // Chính iOS chặn kết nối (cũng hiện sau khi quét QR không được)
         @"lan_denied": @"iOS đang chặn 9D Remote nối tới PC qua Wi-Fi. Hãy mở Cài đặt và bật Mạng cục bộ cho 9D Remote.",

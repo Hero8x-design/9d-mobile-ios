@@ -40,6 +40,9 @@
         // address so that LAN stays first in polling and streaming when back home; the
         // Tailscale address is already stored as the PC's address / external address.
     }
+    else if ([lanAddr hasPrefix:@"169.254."] && [Utils isPrivateLanAddress:host.localAddress]) {
+        // 9D Mobile: a self-assigned address (it changes) does not replace a real LAN address
+    }
     else if (![lanAddr hasPrefix:@"127."]) {
         unsigned short localPort;
         

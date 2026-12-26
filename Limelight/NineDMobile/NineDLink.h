@@ -107,6 +107,9 @@ typedef NS_ENUM(NSInteger, NineDLinkPcMatch) {
 + (BOOL)isLoopbackAddress:(nullable NSString *)addressPort;
 // Why the proxy could not be opened (player-readable), or nil
 + (nullable NSString *)lastProxyError;
+// No PC is chosen and the app is still finding out whether it can choose one by itself (about
+// 5 seconds after the login). NO once it is clear that the player has to choose.
++ (BOOL)isChoosingPc;
 
 // ---- control (main thread, result on the main queue) ----
 

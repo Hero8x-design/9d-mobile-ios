@@ -66,6 +66,7 @@ static BOOL sProxyOpening;
 static NSString *sProxyPeer;        // Tailscale IPv4 of the PC
 static unsigned short sProxyPort;
 static NSString *sProxyError;
+static BOOL sChoosingPc;            // see isChoosingPc
 
 // ---- touched only on the serial queue ----
 static BOOL sNodeWanted;            // turned on and not turned off since
@@ -77,6 +78,7 @@ static NSUInteger sAutoGeneration;  // bumped on every start / stop, cancels sta
 static BOOL sAutoActive;            // looking for the account's PC to choose
 static NSString *sAutoList;         // the device list read last, nil = none
 static int sAutoSame;               // reads in a row with that list
+static BOOL sAutoLeftToPlayer;      // a settled list gave no choice (until turned off)
 static NSUInteger sNetGeneration;
 static BOOL sFirstPathUpdate;
 
@@ -107,6 +109,12 @@ static void NineDLinkSetProxyState(BOOL running, BOOL opening, NSString *peer, u
     os_unfair_lock_unlock(&sLock);
 }
 
+static void NineDLinkSetChoosing(BOOL choosing) {
+    os_unfair_lock_lock(&sLock);
+    sChoosingPc = choosing;
+    os_unfair_lock_unlock(&sLock);
+}
+
 // ---- texts (Vietnamese / English, same rule as NineDText) ----
 
 static NSDictionary<NSString *, NSString *> *NineDLinkTextsEnglish(void) {
@@ -123,6 +131,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsEnglish(void) {
         @"st_needs_login": @"On. Next step: log in to Tailscale.",
         @"st_machine_auth": @"Waiting for this device to be approved in the admin console of your Tailscale account.",
         @"st_failed": @"Tailscale could not start. Check the internet connection, then turn this off and on again.",
+        @"st_looking": @"Logged in. Looking for the PC you have paired…",
         @"st_choose": @"Logged in. Next step: choose your PC below.",
         @"st_pc_opening": @"Connecting to %@…",
         @"st_pc_ready": @"Ready: %@. Go back and start the game as usual.",
@@ -131,7 +140,8 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsEnglish(void) {
         @"st_pc_no_answer": @"%@ is in your Tailscale account, but the streaming software on it (Sunshine) does not answer. On the PC, open the 9D launcher and press \"Play on your phone\".",
         @"st_pc_no_path": @"No connection to %@ through Tailscale yet. Check that the PC is on and not asleep, and check the internet connection on both sides.",
         @"st_pc_error": @"Cannot connect to %@. %@",
-        @"st_pc_wrong": @"%@ cannot be used yet. The PC paired with this app is %@: choose that one in the list below.",
+        // After one of the problems above, when another PC of the list is marked as paired
+        @"st_pc_other": @"If you want the PC marked \"paired with this app\" (%@), choose it in the list below.",
         // Small line for support while it is not ready (no account, address or link in it)
         @"dt_line": @"Details: %@",
         @"dt_node": @"Tailscale %@",
@@ -216,6 +226,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
         @"st_needs_login": @"Đã bật. Bước tiếp theo: đăng nhập Tailscale.",
         @"st_machine_auth": @"Đang chờ duyệt máy này trong trang quản trị tài khoản Tailscale của bạn.",
         @"st_failed": @"Không khởi động được Tailscale. Kiểm tra mạng rồi tắt và bật lại.",
+        @"st_looking": @"Đã đăng nhập. Đang tìm PC bạn đã ghép…",
         @"st_choose": @"Đã đăng nhập. Bước tiếp theo: chọn PC bên dưới.",
         @"st_pc_opening": @"Đang nối tới %@…",
         @"st_pc_ready": @"Đã sẵn sàng: %@. Quay lại và vào game như bình thường.",
@@ -224,7 +235,8 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
         @"st_pc_no_answer": @"%@ có trong tài khoản Tailscale của bạn nhưng phần mềm phát hình trên đó (Sunshine) không trả lời. Trên PC, hãy mở launcher 9D và bấm \"Chơi trên điện thoại\".",
         @"st_pc_no_path": @"Chưa nối được tới %@ qua Tailscale. Kiểm tra PC đang mở và không ngủ, và kiểm tra mạng ở cả hai bên.",
         @"st_pc_error": @"Không nối được tới %@. %@",
-        @"st_pc_wrong": @"%@ chưa dùng được. PC đã ghép với app là %@: hãy chọn PC đó trong danh sách bên dưới.",
+        // Đi sau một trong các câu trên, khi trong danh sách có PC khác được ghi là đã ghép
+        @"st_pc_other": @"Nếu muốn dùng PC có chữ \"đã ghép với app\" (%@), hãy chọn PC đó trong danh sách bên dưới.",
         // Dòng nhỏ để hỗ trợ khi chưa sẵn sàng (không có tài khoản, địa chỉ hay link)
         @"dt_line": @"Chi tiết: %@",
         @"dt_node": @"Tailscale %@",
@@ -445,6 +457,13 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
     return [[Utils addressPortStringToAddress:addressPort] hasPrefix:@"127."];
 }
 
++ (BOOL)isChoosingPc {
+    os_unfair_lock_lock(&sLock);
+    BOOL choosing = sChoosingPc;
+    os_unfair_lock_unlock(&sLock);
+    return choosing;
+}
+
 // ---- state directory ----
 
 + (NSURL *)stateDirURL {
@@ -544,6 +563,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
     [self closeProxyOnQueue:NO];
     NinelinkStop();
     sNodeWanted = NO;
+    sAutoLeftToPlayer = NO; // the next login may be another account
     [self startAutoChooseOnQueue:YES]; // not wanted any more: only stops it
     [self stopPathMonitorOnQueue];
 }
@@ -782,25 +802,19 @@ static void NineDLinkMarkPaired(NSArray<NineDLinkPc *> *pcs, NSArray<TemporaryHo
     }
 }
 
-// The PC to choose without asking: the one with a paired PC's address, else the one with a
-// paired PC's name, else the only one. nil when there are several, or when that PC is not
-// known to run Windows or its login expired: then the player chooses.
+// The PC to choose without asking: the only one that is paired (by address or name, see
+// NineDLinkMarkPaired), else the account's only one. nil when there are several, or when that
+// PC is not known to run Windows or its login expired: then the player chooses.
 static NineDLinkPc *NineDLinkPcToChoose(NSArray<NineDLinkPc *> *pcs) {
     NineDLinkPc *choice = nil;
-    for (NSNumber *match in @[@(NineDLinkPcMatchAddress), @(NineDLinkPcMatchName)]) {
-        int count = 0;
-        for (NineDLinkPc *pc in pcs) {
-            if (pc.match == match.integerValue) {
-                choice = pc;
-                count++;
-            }
+    for (NineDLinkPc *pc in pcs) {
+        if (pc.match == NineDLinkPcMatchNone) {
+            continue;
         }
-        if (count > 1) {
+        if (choice != nil) {
             return nil;
         }
-        if (count == 1) {
-            break;
-        }
+        choice = pc;
     }
     if (choice == nil && pcs.count == 1) {
         choice = pcs[0];
@@ -867,6 +881,7 @@ static NineDLinkPc *NineDLinkPcToChoose(NSArray<NineDLinkPc *> *pcs) {
     sAutoList = nil;
     sAutoSame = 0;
     sAutoActive = sNodeWanted && [self isEnabled] && [self chosenPcId] == nil;
+    NineDLinkSetChoosing(sAutoActive && !sAutoLeftToPlayer);
     if (sAutoActive) {
         [self autoChooseStepOnQueue:sAutoGeneration attempt:0];
     }
@@ -879,6 +894,7 @@ static NineDLinkPc *NineDLinkPcToChoose(NSArray<NineDLinkPc *> *pcs) {
     }
     if (!sNodeWanted || ![self isEnabled] || [self chosenPcId] != nil || attempt >= NINED_LINK_AUTO_TRIES) {
         sAutoActive = NO;
+        NineDLinkSetChoosing(NO);
         return;
     }
     NSString *state = NinelinkState();
@@ -893,7 +909,13 @@ static NineDLinkPc *NineDLinkPcToChoose(NSArray<NineDLinkPc *> *pcs) {
         }
         sAutoSame = [list isEqualToString:sAutoList] ? sAutoSame + 1 : 1;
         sAutoList = list;
-        NineDLinkPc *pc = sAutoSame >= NINED_LINK_AUTO_STABLE ? NineDLinkPcToChoose([self pcsFromPeersJson:json]) : nil;
+        BOOL settled = sAutoSame >= NINED_LINK_AUTO_STABLE;
+        NineDLinkPc *pc = settled ? NineDLinkPcToChoose([self pcsFromPeersJson:json]) : nil;
+        if (settled && pc == nil) {
+            // The player is asked now; the search goes on in case the list changes
+            sAutoLeftToPlayer = YES;
+            NineDLinkSetChoosing(NO);
+        }
         if (pc != nil) {
             sAutoActive = NO;
             // On the main thread, like a tap, the switch and the log out: checked again
@@ -903,6 +925,7 @@ static NineDLinkPc *NineDLinkPcToChoose(NSArray<NineDLinkPc *> *pcs) {
                     Log(LOG_I, @"9D away: PC chosen by itself (match %d)", (int)pc.match);
                     [NineDLink choosePcWithId:pc.pcId name:pc.name];
                 }
+                NineDLinkSetChoosing(NO); // after the choice: never "no PC chosen" in between
             });
             return;
         }
@@ -912,6 +935,7 @@ static NineDLinkPc *NineDLinkPcToChoose(NSArray<NineDLinkPc *> *pcs) {
         sAutoSame = 0;
         if ([state isEqualToString:@"NeedsLogin"] && attempt + 1 >= NINED_LINK_LOGIN_TRIES) {
             sAutoActive = NO; // the screen's poll starts it again after the login
+            NineDLinkSetChoosing(NO);
             return;
         }
     }

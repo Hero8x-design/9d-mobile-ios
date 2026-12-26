@@ -126,6 +126,7 @@ static NSTimeInterval NineDUptime(void) {
     BOOL _pathDirect;
     double _pathMs;                  // < 0 = no answer
     __weak SFSafariViewController *_safari;
+    __weak UIAlertController *_noPcAlert;   // see askBeforeClosing
 }
 
 + (void)presentFrom:(UIViewController *)presenter {
@@ -292,9 +293,10 @@ static NSTimeInterval NineDUptime(void) {
     [self.navigationController.presentingViewController dismissViewControllerAnimated:YES completion:nil];
 }
 
-// Logged in and turned on, but it cannot work yet
+// Logged in and turned on, but the player has to choose the PC. Not while the app is still
+// looking for it: that goes on after the screen is closed.
 - (BOOL)isPcMissing {
-    return [self isLoggedIn] && [NineDLink chosenPcId] == nil;
+    return [self isLoggedIn] && [NineDLink chosenPcId] == nil && ![NineDLink isChoosingPc];
 }
 
 - (void)askBeforeClosing {
@@ -323,6 +325,7 @@ static NSTimeInterval NineDUptime(void) {
     }];
     [alert addAction:choose];
     alert.preferredAction = choose;
+    _noPcAlert = alert;
     [top presentViewController:alert animated:YES completion:nil];
 }
 
@@ -517,6 +520,11 @@ static NSTimeInterval NineDUptime(void) {
     }
 
     self.navigationController.modalInPresentation = [self isPcMissing];
+    UIAlertController *noPcAlert = _noPcAlert;
+    if (noPcAlert.presentingViewController != nil && !noPcAlert.isBeingPresented && !noPcAlert.isBeingDismissed &&
+        [NineDLink chosenPcId] != nil) {
+        [noPcAlert dismissViewControllerAnimated:YES completion:nil]; // chosen by itself meanwhile
+    }
 
     // While a stored login is resumed or the network is away the order stays as it is
     if (loggedIn) {
@@ -675,7 +683,7 @@ static NSTimeInterval NineDUptime(void) {
         return NLText(slow ? @"st_starting_slow" : @"st_starting");
     }
     if ([NineDLink chosenPcId] == nil) {
-        return NLText(@"st_choose");
+        return NLText([NineDLink isChoosingPc] ? @"st_looking" : @"st_choose");
     }
 
     NSString *name = [NineDLink chosenPcName] ?: @"PC";
@@ -707,9 +715,13 @@ static NSTimeInterval NineDUptime(void) {
     if (problem == nil) {
         return [NSString stringWithFormat:NLText(@"st_pc_opening"), name];
     }
-    // Never switched by itself: the player chose
+    // Never switched by itself: the player chose. The problem comes first: the chosen PC may be
+    // the right one all the same (renamed, or a second PC that is not paired yet).
     NineDLinkPc *other = [self otherPairedPc];
-    return other != nil ? [NSString stringWithFormat:NLText(@"st_pc_wrong"), name, other.name] : problem;
+    if (other != nil) {
+        problem = [NSString stringWithFormat:@"%@\n\n%@", problem, [NSString stringWithFormat:NLText(@"st_pc_other"), other.name]];
+    }
+    return problem;
 }
 
 - (void)showAuthUrl:(NSString *)url {

@@ -83,12 +83,13 @@ Behaviour of the app:
   address as one saved from the QR code, else same name. Matches are marked and listed
   first.
 - No PC chosen yet, but logged in: once the device list has not changed for 5 seconds the
-  one PC with a paired address is chosen like with a tap, else the one with a paired name,
-  else the account's only Windows PC (launch, return to the foreground, network change or
-  screen open). A choice of the player is never replaced; if several fit, or none of
-  several matches, the player chooses. Closing the screen without a PC asks first.
+  only PC that matches (by address or name) is chosen like with a tap, else, if none
+  matches, the account's only Windows PC (launch, return to the foreground, network change
+  or screen open). A choice of the player is never replaced; if several match, or none of
+  several does, the player chooses. Closing the screen without a PC asks first, but not
+  during those first seconds, when the status says that the PC is being looked for.
 - A chosen PC that does not answer or is not paired while another one matches: the status
-  names the one to tap, nothing is switched.
+  says what is wrong, then points to the marked one; nothing is switched.
 - LAN first: the proxy address is polled last, only for a PC already saved with
   its uuid. Never used for pairing. While the proxy is being opened (launch, return
   to the foreground) discovery waits up to 10 s for it before calling the PC offline.
@@ -104,11 +105,12 @@ Behaviour of the app:
   answer over Tailscale or the proxy never tells one. It comes from an answer on the LAN
   or from the QR code (first private address, saved when the PC answered on its Tailscale
   address). Scanning the QR code again repairs a PC saved without one.
-- Offline PC, in its menu: "iOS does not let 9D Remote reach your PC" with a button to
-  Settings when a Network.framework connection reports `local_network_denied` (Apple
-  TN3179; only possible for addresses of the Wi-Fi the device itself is on, not behind
-  another router). Otherwise, while this feature is off or has no PC, a hint about
-  different networks.
+- Offline PC, in its menu: a PC saved without a LAN address says so and asks for a new
+  scan of the QR code, whether this feature is on or not. Else "iOS does not let 9D
+  Remote reach your PC" with a button to Settings when a Network.framework connection
+  reports `local_network_denied` (Apple TN3179; only possible for addresses of the
+  Wi-Fi the device itself is on, not behind another router). Otherwise, while this
+  feature is off or has no PC, a hint about different networks.
 - Off switch: `stop` (login kept). Log out: `logout`, `stop`, then the app
   deletes the whole state directory.
 
