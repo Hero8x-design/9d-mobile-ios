@@ -190,6 +190,7 @@ Since 1.2.0 the app is shown on the phone as **9D Remote** (source, bundle id an
   Launch / resume / Quit game update the cached running app of the PC list right away.
 - Typing bar: while the on-screen keyboard is open the 9D keys (Camera pad too) are hidden and a bar right above the
   keyboard shows what was typed; cleared on Enter or when the keyboard closes. Display only: keys are sent as before.
+  The row under it has only a Done button, which closes the keyboard (since 1.3.0).
 - Exit key / left-edge swipe: "9D Remote" menu: Quit game (close it on the PC) / Leave for now / Switch / open client
   (F24, only once connected) / Cancel.
 

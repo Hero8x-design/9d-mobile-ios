@@ -76,7 +76,8 @@ FOUNDATION_EXPORT BOOL NineDIsPad(void);
 // 3 = right-hand keys kept apart on squarish (iPad) screens (14/12)
 // 4 = no Pick up key; Attack is the big key, 1..5 in a ring around it, 6..0 in an outer
 //     ring (moved out of the menu) (15/12)
-#define NINED_LAYOUT_REVISION 4
+// 5 = Near / Far a little smaller and centered on Close / Chat (26/12)
+#define NINED_LAYOUT_REVISION 5
 // Right-hand keys whose place changed in revision 4 (110 = the old Pick up key)
 #define NINED_ID_PICKUP_OLD 110
 #define NINED_ID_ATTACK 111

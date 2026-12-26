@@ -731,6 +731,11 @@ static int NineDCameraParkDirection(double x, double y) {
     for (NineDKeySpec *spec in [NineDKeyDefaults createWithAspect:w / h revision:2]) {
         revision2[@(spec.keyId)] = [NSValue valueWithCGRect:NineDRevision2KeyFrame(spec, w, h)];
     }
+    // Where layout 4 put them (Near / Far before 26/12; the other keys are where they are now)
+    NSMutableDictionary<NSNumber *, NSValue *> *revision4 = [NSMutableDictionary dictionary];
+    for (NineDKeySpec *spec in [NineDKeyDefaults createWithAspect:box.width / box.height revision:4]) {
+        revision4[@(spec.keyId)] = [NSValue valueWithCGRect:NineDDefaultKeyFrame(spec, w, h, box)];
+    }
 
     NSInteger savedRev = [_prefs integerForKey:PREF_LAYOUT_REV];
     if (savedRev < 2) {
@@ -800,8 +805,10 @@ static int NineDCameraParkDirection(double x, double y) {
         CGFloat sx = 0, sy = 0, ss = 0;
         if ([self loadPositionForId:spec.keyId x:&sx y:&sy size:&ss]) {
             NSValue *oldFrame = revision2[@(spec.keyId)];
+            NSValue *oldFrame4 = revision4[@(spec.keyId)];
             if (NineDIsLegacyDefault(legacy[@(spec.keyId)], sx, sy, ss) ||
                 (oldFrame != nil && NineDSavedMatchesFrame(sx, sy, ss, oldFrame.CGRectValue, w, h, h)) ||
+                (oldFrame4 != nil && NineDSavedMatchesFrame(sx, sy, ss, oldFrame4.CGRectValue, w, h, box.height)) ||
                 NineDSavedMatchesFrame(sx, sy, ss, frame, w, h, box.height)) {
                 // Saved by edit mode (it saves every key) but never moved by hand: the key
                 // takes its current default place (Near / Far moved above Close / Chat; iPad:

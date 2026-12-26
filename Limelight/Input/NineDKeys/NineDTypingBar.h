@@ -4,7 +4,7 @@
 //
 //  9D Mobile: input accessory of the stream's on-screen keyboard. A dark bar right
 //  above the keyboard shows the text typed so far (display only: the keys are sent to
-//  the PC exactly as before), with the given toolbar (Esc, Tab, Ctrl...) below it.
+//  the PC exactly as before), with the given toolbar (the Done button) below it.
 //  Main thread only.
 //
 

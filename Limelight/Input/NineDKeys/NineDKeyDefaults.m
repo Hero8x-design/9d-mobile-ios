@@ -722,11 +722,13 @@ BOOL NineDIsPad(void) {
     }
     else {
         // Left column, top to bottom (user 14/12): Near, Far right above Close and Chat,
-        // then the Camera pad. Starts under the top line (1..9%), 1-1.5% gaps, the pad
-        // ends at 80%. Near / Far (9%, ~35 pt on a 20:9 phone) are centered on the 10% keys.
-        CGFloat smallX = 1.0 + (10.0 - 9.0) / 2.0 / a;
-        [list addObject:[self keyWithId:NINED_ID_ZOOM_IN labelKey:@"nd_key_zoom_in" hint:@"Home" vk:NINED_VK_HOME kind:NineDKeyKindHold group:NINED_GROUP_ALWAYS xPct:smallX yPct:11 sPct:9]];
-        [list addObject:[self keyWithId:NINED_ID_ZOOM_OUT labelKey:@"nd_key_zoom_out" hint:@"End" vk:NINED_VK_END kind:NineDKeyKindHold group:NINED_GROUP_ALWAYS xPct:smallX yPct:21 sPct:9]];
+        // then the Camera pad. Starts under the top line (1..9%), 1-2.5% gaps, the pad
+        // ends at 80%. Near / Far (user 26/12: 8%, before revision 5 9%) are centered on the
+        // 10% keys: half the size difference is in % of the height, "/ a" makes it % of the width.
+        CGFloat smallSize = revision >= 5 ? 8.0 : 9.0;
+        CGFloat smallX = 1.0 + (10.0 - smallSize) / 2.0 / a;
+        [list addObject:[self keyWithId:NINED_ID_ZOOM_IN labelKey:@"nd_key_zoom_in" hint:@"Home" vk:NINED_VK_HOME kind:NineDKeyKindHold group:NINED_GROUP_ALWAYS xPct:smallX yPct:11 sPct:smallSize]];
+        [list addObject:[self keyWithId:NINED_ID_ZOOM_OUT labelKey:@"nd_key_zoom_out" hint:@"End" vk:NINED_VK_END kind:NineDKeyKindHold group:NINED_GROUP_ALWAYS xPct:smallX yPct:(revision >= 5 ? 20.5 : 21) sPct:smallSize]];
         [list addObject:[self keyWithId:NINED_ID_ESC labelKey:@"nd_key_esc" hint:@"Esc" vk:NINED_VK_ESCAPE kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:1 yPct:31 sPct:10]];
         [list addObject:[self keyWithId:NINED_ID_CHAT labelKey:@"nd_key_chat" hint:@"Enter" vk:NINED_VK_RETURN kind:NineDKeyKindTap group:NINED_GROUP_ALWAYS xPct:1 yPct:42.5 sPct:10]];
         [list addObject:[self keyWithId:NINED_ID_CAMERA labelKey:@"nd_key_camera" hint:@"" vk:0 kind:NineDKeyKindCameraStick group:NINED_GROUP_ALWAYS xPct:1 yPct:54 sPct:26]];

@@ -9,7 +9,6 @@
 #import "StreamView.h"
 #include <Limelight.h>
 #import <AVFoundation/AVFoundation.h>
-#import <objc/runtime.h>
 #import "DataManager.h"
 #import "ControllerSupport.h"
 #import "KeyboardSupport.h"
@@ -18,6 +17,7 @@
 #import "KeyboardInputField.h"
 #import "NineDMobile.h"
 #if TARGET_OS_IOS
+#import "NineDKeyDefaults.h"
 #import "NineDTypingBar.h"
 #endif
 
@@ -26,7 +26,6 @@
     
     KeyboardInputField* keyInputField;
     BOOL isInputingText;
-    NSMutableSet* keysDown;
     
     float streamAspectRatio;
     int videoScalingMode;
@@ -89,7 +88,6 @@
     self->baseVideoScalingMode = settings.videoScalingMode;
     self.clipsToBounds = (videoScalingMode == VIDEO_SCALING_FILL);
 
-    keysDown = [[NSMutableSet alloc] init];
     keyInputField = [[KeyboardInputField alloc] initWithFrame:CGRectZero];
     [keyInputField setKeyboardType:UIKeyboardTypeDefault];
     [keyInputField setAutocorrectionType:UITextAutocorrectionTypeNo];
@@ -479,17 +477,11 @@
         // Prepare the textbox used to capture keyboard events.
         keyInputField.delegate = self;
         keyInputField.text = @"0";
-#if !TARGET_OS_TV
-        // Prepare the toolbar above the keyboard for more options
-        UIToolbar *customToolbarView = [self createKeyboardToolbar];
 #if TARGET_OS_IOS
         // 9D Mobile: a bar right above the keyboard shows what is typed (display only),
-        // with the toolbar under it
-        nineDTypingBar = [[NineDTypingBar alloc] initWithWidth:self.bounds.size.width toolbar:customToolbarView];
+        // with the Done button row under it
+        nineDTypingBar = [[NineDTypingBar alloc] initWithWidth:self.bounds.size.width toolbar:[self createKeyboardToolbar]];
         keyInputField.inputAccessoryView = nineDTypingBar;
-#else
-        keyInputField.inputAccessoryView = customToolbarView;
-#endif
 #endif
         [keyInputField addTarget:self action:@selector(onKeyboardPressed:) forControlEvents:UIControlEventEditingChanged];
 #if TARGET_OS_IOS
@@ -519,23 +511,41 @@
     }
 }
 
-#if !TARGET_OS_TV
-// The toolbar above the keyboard: Done, Win, Esc, Tab, Shift, Ctrl, Alt, Del
-- (UIToolbar *)createKeyboardToolbar {
-    UIToolbar *customToolbarView = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, self.bounds.size.width, 44)];
+#if TARGET_OS_IOS
+// 9D Mobile: the row above the keyboard, only a Done button (user 26/12). It looks 30 pt
+// high, like the Done button of the key edit bar, but takes touches on the whole 44 pt.
+- (UIView *)createKeyboardToolbar {
+    UIView *toolbar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.bounds.size.width, 44)];
+    toolbar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    toolbar.backgroundColor = NineDColor(NINED_RGB_BG, 0.8);
 
-    UIBarButtonItem *doneBarButton = [self createButtonWithImageNamed:@"DoneIcon.png" backgroundColor:[UIColor clearColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x00 isToggleable:NO];
-    UIBarButtonItem *windowsBarButton = [self createButtonWithImageNamed:@"WindowsIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x5B isToggleable:YES];
-    UIBarButtonItem *tabBarButton = [self createButtonWithImageNamed:@"TabIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x09 isToggleable:NO];
-    UIBarButtonItem *shiftBarButton = [self createButtonWithImageNamed:@"ShiftIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA0 isToggleable:YES];
-    UIBarButtonItem *escapeBarButton = [self createButtonWithImageNamed:@"EscapeIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x1B isToggleable:NO];
-    UIBarButtonItem *controlBarButton = [self createButtonWithImageNamed:@"ControlIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA2 isToggleable:YES];
-    UIBarButtonItem *altBarButton = [self createButtonWithImageNamed:@"AltIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA4 isToggleable:YES];
-    UIBarButtonItem *deleteBarButton = [self createButtonWithImageNamed:@"DeleteIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x2E isToggleable:NO];
-    UIBarButtonItem *flexibleSpace = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
+    UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
+    config.attributedTitle = [[NSAttributedString alloc] initWithString:NineDText(@"nd_edit_done")
+                                                             attributes:@{NSFontAttributeName: [UIFont boldSystemFontOfSize:18],
+                                                                          NSForegroundColorAttributeName: NineDColor(NINED_RGB_RED_DARK, 1.0)}];
+    config.contentInsets = NSDirectionalEdgeInsetsMake(0, 16, 0, 16);
+    config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+    config.background.backgroundColor = NineDColor(NINED_RGB_GOLD, 1.0);
+    config.background.cornerRadius = 8.0;
+    config.background.backgroundInsets = NSDirectionalEdgeInsetsMake(7, 0, 7, 0);
+    UIButton *doneButton = [UIButton buttonWithConfiguration:config primaryAction:nil];
+    [doneButton addTarget:self action:@selector(toolbarButtonClicked:) forControlEvents:UIControlEventTouchUpInside];
+    doneButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [toolbar addSubview:doneButton];
 
-    [customToolbarView setItems:[NSArray arrayWithObjects:doneBarButton, windowsBarButton, escapeBarButton, tabBarButton, shiftBarButton, controlBarButton, altBarButton, deleteBarButton, flexibleSpace, nil]];
-    return customToolbarView;
+    // Left end in line with the typed text (NineDTypingBar), clear of the notch
+    [NSLayoutConstraint activateConstraints:@[
+        [doneButton.leadingAnchor constraintEqualToAnchor:toolbar.safeAreaLayoutGuide.leadingAnchor constant:12],
+        [doneButton.topAnchor constraintEqualToAnchor:toolbar.topAnchor],
+        [doneButton.bottomAnchor constraintEqualToAnchor:toolbar.bottomAnchor],
+    ]];
+    return toolbar;
+}
+
+// Done: closes the keyboard (textFieldDidEndEditing brings the 9D keys back)
+- (void)toolbarButtonClicked:(UIButton *)sender {
+    [keyInputField resignFirstResponder];
+    isInputingText = false;
 }
 #endif
 
@@ -642,62 +652,6 @@
     }
 }
 #endif
-
-- (UIBarButtonItem *)createButtonWithImageNamed:(NSString *)imageName backgroundColor:(UIColor *)backgroundColor target:(id)target action:(SEL)action keyCode:(NSInteger)keyCode isToggleable:(BOOL)isToggleable {
-    UIImage *image = [UIImage imageNamed:imageName];
-    UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
-    config.image = image;
-    config.contentInsets = NSDirectionalEdgeInsetsMake(6, 6, 6, 6);
-    config.background.backgroundColor = backgroundColor;
-    config.background.cornerRadius = 10.0;
-    UIButton *button = [UIButton buttonWithConfiguration:config primaryAction:nil];
-    button.frame = CGRectMake(0, 0, 30, 30);
-    button.imageView.contentMode = UIViewContentModeScaleAspectFit;
-    [button addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
-    objc_setAssociatedObject(button, "keyCode", @(keyCode), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(button, "isToggleable", @(isToggleable), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(button, "isOn", @(NO), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    UIBarButtonItem *barButton = [[UIBarButtonItem alloc] initWithCustomView:button];
-    return barButton;
-}
-
-- (void)toolbarButtonClicked:(UIButton *)sender {
-    BOOL isToggleable = [objc_getAssociatedObject(sender, "isToggleable") boolValue];
-    BOOL isOn = [objc_getAssociatedObject(sender, "isOn") boolValue];
-    if (isToggleable){
-        isOn = !isOn;
-        // Update the button's appearance based on its new state
-        UIButtonConfiguration *config = sender.configuration;
-        config.background.backgroundColor = isOn ? [UIColor lightGrayColor] : [UIColor blackColor];
-        sender.configuration = config;
-    }
-    // Update the new on/off state of the button
-    objc_setAssociatedObject(sender, "isOn", @(isOn), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    // Get the keyCode parameter and convert to short for key press event
-    short keyCode = [objc_getAssociatedObject(sender, "keyCode") shortValue];
-    // Close keyboard if done button clicked
-    if (!keyCode) {
-        [keyInputField resignFirstResponder];
-        isInputingText = false;
-    }
-    else {
-        // Send key press event using keyCode parameter, toggle if necessary
-        if (isToggleable){
-            if (isOn){
-                LiSendKeyboardEvent(keyCode, KEY_ACTION_DOWN, 0);
-                [keysDown addObject:@(keyCode)];
-            } else {
-                LiSendKeyboardEvent(keyCode, KEY_ACTION_UP, 0);
-                [keysDown removeObject:@(keyCode)];
-            }
-        }
-        else {
-            LiSendKeyboardEvent(keyCode, KEY_ACTION_DOWN, 0);
-            usleep(50 * 1000);
-            LiSendKeyboardEvent(keyCode, KEY_ACTION_UP, 0);
-        }
-    }
-}
 
 - (BOOL)handleMouseButtonEvent:(int)buttonAction forTouches:(NSSet *)touches withEvent:(UIEvent *)event {
 #if !TARGET_OS_TV
@@ -1047,10 +1001,6 @@
 #endif
 
 - (void)textFieldDidEndEditing:(UITextField *)textField {
-    for (NSNumber* keyCode in keysDown) {
-        LiSendKeyboardEvent([keyCode shortValue], KEY_ACTION_UP, 0);
-    }
-    [keysDown removeAllObjects];
 #if TARGET_OS_IOS
     // 9D Mobile: the keyboard closed (Done, three-finger tap, or by the system): the next
     // toggle opens it again, the typed text is gone and the 9D keys come back
