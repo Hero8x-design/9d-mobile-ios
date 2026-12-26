@@ -99,6 +99,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsEnglish(void) {
         @"login": @"Log in to Tailscale",
         @"login_hint": @"Log in in the browser; it closes by itself when the login is done (or tap Done). You can also open this link or scan this QR code on another device:",
         @"login_warning": @"Do not share this link or QR code: whoever opens it first adds this phone to their Tailscale account.",
+        @"login_captured": @"The screen is being recorded, mirrored or AirPlayed, so the login link and QR code are hidden. Stop it to see them, or use \"Log in to Tailscale\" above.",
         @"account": @"Account: %@",
         @"account_none": @"(not logged in)",
         @"tailnet": @"Tailnet: %@",
@@ -152,6 +153,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
         @"login": @"Đăng nhập Tailscale",
         @"login_hint": @"Đăng nhập trên trình duyệt; đăng nhập xong trình duyệt tự đóng (hoặc bấm Xong). Cũng có thể mở link hoặc quét mã QR này trên máy khác:",
         @"login_warning": @"Không chia sẻ link/mã QR này: ai mở trước thì điện thoại này vào tài khoản Tailscale của người đó.",
+        @"login_captured": @"Màn hình đang bị quay, chiếu hoặc phát AirPlay nên link và mã QR đăng nhập bị ẩn. Tắt đi để xem, hoặc bấm \"Đăng nhập Tailscale\" ở trên.",
         @"account": @"Tài khoản: %@",
         @"account_none": @"(chưa đăng nhập)",
         @"tailnet": @"Tailnet: %@",
@@ -455,8 +457,10 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
             }
         }
         else {
-            // Sockets were suspended: magicsock rebinds, re-STUNs and finds the paths again
-            NinelinkRebind();
+            // iOS may have reclaimed the UDP sockets while suspended even though the network
+            // did not change; a plain Rebind would then only re-STUN (netmon sees no change).
+            // ForceRebind always rebinds magicsock's sockets, re-STUNs and finds the paths again.
+            NinelinkForceRebind();
         }
         if (sWantedPeer != nil) {
             // The stream always ended when the app went to the background (see

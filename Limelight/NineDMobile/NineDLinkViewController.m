@@ -6,8 +6,10 @@
 //  Plain UIKit with Auto Layout, one column in a scroll view (like NineDAboutViewController).
 //
 //  The login URL is shown only here, only while the state is NeedsLogin, and is never
-//  logged or stored; it is hidden while the app is inactive so the app switcher snapshot
-//  does not keep it (iOS has no FLAG_SECURE).
+//  logged or stored. iOS has no FLAG_SECURE, so the link and its QR code are hidden
+//  while the app is inactive (app switcher snapshot) and while the screen is captured
+//  (screen recording, ReplayKit broadcast, mirroring or AirPlay: scene capture state /
+//  UIScreen.isCaptured, re-checked on change and on every status poll).
 //
 
 #import "NineDLinkViewController.h"
@@ -45,6 +47,7 @@ static NSString *NLText(NSString *key) {
     UIButton *_logoutButton;
     UIButton *_stopProxyButton;
     UIStackView *_authBox;
+    UILabel *_capturedLabel;
     UITextView *_authUrlView;
     UIImageView *_qrView;
     UIStackView *_peersBox;
@@ -110,6 +113,17 @@ static NSString *NLText(NSString *key) {
                                              selector:@selector(appDidBecomeActive)
                                                  name:UIApplicationDidBecomeActiveNotification
                                                object:nil];
+    // Screen recording / mirroring / AirPlay started or stopped
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(updateAuthVisibility)
+                                                 name:UIScreenCapturedDidChangeNotification
+                                               object:nil];
+#pragma clang diagnostic pop
+    if (@available(iOS 17.0, *)) {
+        [self registerForTraitChanges:@[UITraitSceneCaptureState.class] withAction:@selector(updateAuthVisibility)];
+    }
 }
 
 - (void)dealloc {
@@ -148,13 +162,45 @@ static NSString *NLText(NSString *key) {
 
 - (void)appWillResignActive {
     _appInactive = YES;
-    _authBox.hidden = YES; // keep the login link / QR out of the app switcher snapshot
+    [self updateAuthVisibility]; // keep the login link / QR out of the app switcher snapshot
 }
 
 - (void)appDidBecomeActive {
     _appInactive = NO;
-    _authBox.hidden = (_authUrl.length == 0);
+    [self updateAuthVisibility];
     [self pollStatus];
+}
+
+// YES while the screen is recorded (also by ReplayKit/Control Center), mirrored or
+// AirPlayed: anything shown could then be seen or scanned by someone else.
+- (BOOL)isScreenCaptured {
+    if (@available(iOS 17.0, *)) {
+        UIWindowScene *scene = self.view.window.windowScene;
+        UITraitCollection *traits = scene != nil ? scene.traitCollection : self.traitCollection;
+        if (traits.sceneCaptureState == UISceneCaptureStateActive) {
+            return YES;
+        }
+    }
+    // Deprecated in iOS 18 in favour of sceneCaptureState but still reported: checked too
+    // in case the scene trait is unspecified
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    UIScreen *screen = self.view.window.windowScene.screen ?: [UIScreen mainScreen];
+    BOOL captured = screen.isCaptured;
+#pragma clang diagnostic pop
+    return captured;
+}
+
+// The single place that decides whether the login link / QR is visible
+- (void)updateAuthVisibility {
+    if (_authBox == nil) {
+        return;
+    }
+    BOOL wanted = _authUrl.length > 0 && !_appInactive;
+    BOOL captured = wanted && [self isScreenCaptured];
+    _authBox.hidden = !wanted || captured;
+    _capturedLabel.hidden = !captured;
+    _qrView.hidden = (_qrView.image == nil);
 }
 
 - (void)closeTapped {
@@ -213,6 +259,9 @@ static NSString *NLText(NSString *key) {
 
     // Login link: only while NeedsLogin, cleared as soon as the state moves on
     [self showAuthUrl:status.authURL ?: @""];
+    // Capture can start without a notification reaching us (e.g. while Safari covers
+    // this screen): re-check every poll
+    [self updateAuthVisibility];
 
     _accountLabel.text = [NSString stringWithFormat:NLText(@"account"), [self describeSelf:status.selfJson]];
 
@@ -246,20 +295,18 @@ static NSString *NLText(NSString *key) {
     }
     _authUrl = url;
     BOOL show = url.length > 0;
-    _authBox.hidden = !show || _appInactive;
     _authUrlView.text = show ? url : @"";
     if (show) {
         if (![url isEqualToString:_qrForUrl]) {
             _qrForUrl = url;
-            UIImage *qr = [self qrImageFor:url size:NINED_LINK_QR_SIZE];
-            _qrView.image = qr;
-            _qrView.hidden = (qr == nil);
+            _qrView.image = [self qrImageFor:url size:NINED_LINK_QR_SIZE];
         }
     }
     else {
         _qrForUrl = nil;
         _qrView.image = nil;
     }
+    [self updateAuthVisibility];
     [self updateButtons];
 }
 
@@ -608,9 +655,15 @@ static NSString *NineDFirstIPv4(NSArray *ips) {
     [_authBox addArrangedSubview:_qrView];
     [_authBox addArrangedSubview:[self labelWithText:NLText(@"login_warning") size:13 color:[UIColor systemOrangeColor]]];
     [stack addArrangedSubview:_authBox];
+    [stack setCustomSpacing:16 afterView:_authBox];
+
+    // Shown instead of the link / QR while the screen is recorded or mirrored
+    _capturedLabel = [self labelWithText:NLText(@"login_captured") size:14 color:[UIColor systemOrangeColor]];
+    _capturedLabel.hidden = YES;
+    [stack addArrangedSubview:_capturedLabel];
+    [stack setCustomSpacing:16 afterView:_capturedLabel];
 
     _accountLabel = [self labelWithText:@"" size:15 color:[UIColor labelColor]];
-    [stack setCustomSpacing:16 afterView:_authBox];
     [stack addArrangedSubview:_accountLabel];
 
     _logoutButton = [self buttonWithTitle:NLText(@"logout") action:@selector(logoutTapped)];

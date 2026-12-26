@@ -348,8 +348,12 @@ func State() string {
 }
 
 // AuthURL returns the interactive login URL while the state is NeedsLogin,
-// otherwise "". The caller must only open it in the system browser; never
-// log it, persist it or render it as a QR code.
+// otherwise "". Whoever opens it first adds this node to their tailnet, so
+// the caller must never log or persist it. It may be shown (text or QR code,
+// so the login can be finished on another device) only on the app's own
+// login screen, only while NeedsLogin, and only where screen capture cannot
+// see it: Android sets FLAG_SECURE; iOS hides it from the app-switcher
+// snapshot and while the screen is recorded, mirrored or AirPlayed.
 func AuthURL() string {
 	n := running()
 	if n == nil {
@@ -532,10 +536,15 @@ func SetInterfaces(desc string) error {
 
 // Rebind tells the node the network changed (Wi-Fi <-> mobile, new IP): it
 // injects a link-change event into the node's netmon.Monitor
-// (net/netmon/netmon.go:552 InjectEvent), which makes magicsock rebind its
-// sockets, re-STUN and re-establish paths, the same thing the Tailscale
+// (net/netmon/netmon.go:552 InjectEvent), the same thing the Tailscale
 // Android app does after updating the default route interface
 // (net/netmon/interfaces_android.go UpdateLastKnownDefaultRouteInterface doc).
+// netmon then compares the new interface state with the old one: only a real
+// change (default interface, interface IPs, protocols, PAC; netmon.go
+// NewChangeDelta RebindLikelyRequired) makes the engine rebind magicsock's
+// UDP sockets (wgengine/userspace.go linkChange); an unchanged network only
+// re-STUNs. Use it for network changes; use ForceRebind when the sockets
+// themselves may be dead (return to the foreground on iOS).
 func Rebind() {
 	n := running()
 	if n == nil {
@@ -545,6 +554,31 @@ func Rebind() {
 		if nm, ok := sys.NetMon.GetOK(); ok && nm != nil {
 			nm.InjectEvent()
 		}
+	}
+}
+
+// ForceRebind closes and re-binds magicsock's UDP sockets (same local port),
+// resets the peers' preferred paths, re-STUNs and then injects a netmon event
+// like Rebind. Call it when the app returns to the foreground on iOS: while
+// suspended, iOS may reclaim the sockets even though the network did not
+// change, and netmon never reports that as a change (time jumps are not
+// tracked on ios/android, netmon.go shouldMonitorTimeJump), so Rebind alone
+// would only re-STUN on possibly dead sockets.
+func ForceRebind() {
+	n := running()
+	if n == nil {
+		return
+	}
+	sys := n.s.Sys()
+	if sys == nil {
+		return
+	}
+	if ms, ok := sys.MagicSock.GetOK(); ok && ms != nil {
+		ms.Rebind() // logs and returns on failure; ReSTUN is a no-op once closed
+		ms.ReSTUN("ninelink-foreground")
+	}
+	if nm, ok := sys.NetMon.GetOK(); ok && nm != nil {
+		nm.InjectEvent()
 	}
 }
 

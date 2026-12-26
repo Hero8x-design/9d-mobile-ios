@@ -70,7 +70,7 @@ mkdir -p "$(dirname "$OUT")"
 [ -f "$OUT/Info.plist" ] || fail "gomobile bind" "no $OUT/Info.plist after gomobile bind"
 HDR=$(find "$OUT" -path '*Headers/Ninelink.objc.h' | head -n 1)
 [ -n "$HDR" ] || fail "gomobile bind" "Ninelink.objc.h missing from the xcframework"
-for SYM in NinelinkStart NinelinkStartProxy NinelinkProxyAlive NinelinkRestartProxies NinelinkSetDefaultInterface; do
+for SYM in NinelinkStart NinelinkStartProxy NinelinkProxyAlive NinelinkRestartProxies NinelinkSetDefaultInterface NinelinkForceRebind; do
   grep -q "$SYM" "$HDR" || fail "gomobile bind" "$SYM missing from Ninelink.objc.h"
 done
 

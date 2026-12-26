@@ -103,13 +103,14 @@ go test -tags "live ts_omit_logtail" -run Live .   # talks to Tailscale control,
 |---|---|
 | `start(stateDir, hostname)` | Non-blocking (waits only while a stopped node is still shutting down, up to ~5 s). On Android fails until `setInterfaces` was called. After `StartFailed` a new `start` closes the failed node and starts a new one. `stateDir` = app private dir (e.g. `filesDir/ninelink`). tsnet starts an interactive login by itself when not logged in, so only call it when the player asked to log in or is already logged in. |
 | `state()` | ipn state (`NoState`, `NeedsLogin`, `NeedsMachineAuth`, `Stopped`, `Starting`, `Running`) or `NotStarted` / `Initializing` / `StartFailed` / `Unknown`. |
-| `authURL()` | Login URL while `NeedsLogin`, else `""`. Open in the system browser; never log or store it. (The P0 screen also shows it as selectable text + QR, FLAG_SECURE, only while NeedsLogin, so the login can be finished on another device.) |
+| `authURL()` | Login URL while `NeedsLogin`, else `""`. Open in the system browser; never log or store it. (The P0 screen also shows it as selectable text + QR, FLAG_SECURE, only while NeedsLogin, so the login can be finished on another device. iOS has no FLAG_SECURE: the iOS P0 screen hides the link and QR in the app-switcher snapshot and while the screen is recorded, mirrored or AirPlayed.) |
 | `self()` | JSON `{loginName, displayName, tailnet, ips[], userID, hostName, dnsName, keyExpiry}`; `{}` if not logged in. |
 | `peers()` | JSON `[{hostName, dnsName, ips[], online, os, userID, loginName, sharee, expired, keyExpiry}]`. |
 | `logout()` | Logs out, stops, deletes `stateDir/tailscaled*`. If the node is not running (StartFailed/stopped) it still stops it and deletes the local state of the last `start`, but returns an error saying control was not told. Never wipes a node started meanwhile. |
 | `stop()` | Stops proxies and node; login state kept. |
 | `setInterfaces(json)` | Interface list for Android 11+ (netlink blocked). Format below. Call before `start` and on every network change. |
-| `rebind()` | Network changed: injects a netmon link-change event (magicsock rebinds). |
+| `rebind()` | Network changed: injects a netmon link-change event. magicsock rebinds its sockets only if netmon sees a real change (default interface, IPs, …); otherwise it only re-STUNs. |
+| `forceRebind()` | Always closes and re-binds magicsock's UDP sockets, re-STUNs, then injects a netmon event. iOS calls it on return to the foreground (sockets may have been reclaimed while suspended, which netmon does not see). |
 | `startProxy(listenIP, peerIP, basePort)` | `listenIP` must be loopback. TCP base-5, base, base+21; UDP base+9, +10, +11. Never base+1 (Sunshine web UI) or the mic port. All ports or none. |
 | `stopProxy()` | Closes all proxies. |
 | `pathInfo(peerIP)` | Disco ping, ≤ ~3 s: JSON `{direct, endpoint, derpRegion, latencyMs, error}`; `latencyMs = -1` and last known path on failure. |
