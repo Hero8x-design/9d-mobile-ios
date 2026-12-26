@@ -1,14 +1,15 @@
-# ninelink (P0, not released)
+# ninelink
 
 Go module embedding a userspace Tailscale node (`tailscale.com/tsnet`, no
 `VpnService`) in 9D Remote, plus loopback proxies so Moonlight can reach
 Sunshine on the player's PC through the player's own tailnet. Design:
 `9D-build\tools\launcher\MOBILE-TAILSCALE-NHUNG-THIET-KE.md` (sections 4.1, 4.2).
 
-Nothing in the normal app build uses this module: the AAR is written to
-`app\libs\` (gitignored) and only the P0 test build references it.
+In this repository it is the engine of "Play away from home" of the iOS app (see
+"iOS" below). The Android sections describe the sister repository, where the AAR is
+used only by a test build so far.
 
-## P0 test APK ("9D Remote P0", installs next to 9D Remote)
+## Android test APK (installs next to 9D Remote)
 
 ```
 cmd /c "call D:\9D-Mobile\env.cmd && cd /d D:\9D-Mobile\src\moonlight-android && ^
@@ -20,8 +21,7 @@ Output: `app\build-p0\outputs\apk\nonRoot\debug\app-nonRoot-debug.apk`
 switch is debug-only (release tasks fail on purpose). It adds `app/src/p0`
 (java, res, manifest) to the debug source set and the AAR as
 `debugImplementation`; without it `app/src/linkstub/java` (no-op `LinkHooks`)
-is compiled instead, so normal builds contain no NineLink/Go code.
-Entry: long-press a PC in the PC list -> "NineLink P0".
+is compiled instead, so normal builds contain no Go code.
 
 ## Versions
 
@@ -45,7 +45,7 @@ files have 16 KB-aligned LOAD segments (NDK 29 linker default; check with
 `llvm-readelf -lW`). Java class: `ninelink.Ninelink` (Go `int` = Java
 `long`); `proguard.txt` inside the AAR keeps `go.**` and `ninelink.**`.
 
-## iOS (this copy: `moonlight-ios/ninelink`, branch `p0-ninelink`)
+## iOS (this copy: `moonlight-ios/ninelink`)
 
 Same module as `moonlight-android/ninelink` plus iOS changes (proxy liveness,
 `proxyAlive`/`restartProxies`/`setDefaultInterface`, `defroute_ios.go`).
@@ -59,13 +59,31 @@ bash ninelink/build-xcframework.sh      # gomobile bind -target=ios,iossimulator
 ```
 
 `ninelink/build/` is gitignored. The iOS target "Moonlight" links the static
-framework (Frameworks phase, no embedding), defines `NINELINK_P0=1` and adds
+framework (Frameworks phase, no embedding), defines `NINED_LINK=1` and adds
 `-lresolv -framework Security` (Go's net/crypto on darwin). ObjC: `#import
 <Ninelink/Ninelink.h>`, functions `NinelinkStart(...)`, `NinelinkState()`, …
 (Go `int` = `long`, `error` = `NSError**` + `BOOL` result). App side:
-`Limelight/NineDMobile/NineDLink.{h,m}` (serial queue, state dir, foreground
-restart, NWPathMonitor) and `NineDLinkViewController.{h,m}` (P0 screen,
-long-press a PC -> "NineLink P0").
+`Limelight/NineDMobile/NineDLink.{h,m}` (serial queue, state dir, on/off and
+chosen PC, restart at launch / foreground, NWPathMonitor) and
+`NineDLinkViewController.{h,m}` (screen "Play away from home": Settings, the PC
+list's navigation bar and the long-press menu of a PC).
+
+Behaviour of the app:
+
+- Off by default. Until the player turns it on no function of this module that
+  starts something is called, so there is no Tailscale traffic.
+- On: `start` at every launch; the proxy to the chosen PC (stable node `id` from
+  `peers()`, resolved to its current IPv4) is opened again at launch, on every
+  return to the foreground and after network changes.
+- LAN first: the proxy address is polled last, only for a PC already saved with
+  its uuid. Never used for pairing.
+- Off switch: `stop` (login kept). Log out: `logout`, `stop`, then the app
+  deletes the whole state directory.
+
+Licence notices: `Limelight/NineDMobile/NineDThirdPartyLicenses.txt` (shown under
+Settings > About > Open source licences) is generated from the linked modules by
+`python3 ninelink/gen-licenses.py`. Run it after every change of `go.mod` or of
+the Go version; CI fails when it is out of date.
 
 iOS notes:
 
@@ -75,9 +93,9 @@ iOS notes:
   `netmon.UpdateLastKnownDefaultRouteInterface` from `NWPathMonitor`.
 - iOS suspends sockets in the background and may reclaim listening sockets:
   the accept/read loops mark the proxy dead (`proxyAlive()` = false) instead
-  of spinning, stopping an old proxy is bounded to 2 s, and the app reopens
-  the proxy with `restartProxies()` on every return to the foreground (the
-  stream always ends in the background).
+  of spinning, stopping an old proxy is bounded to 2 s, and the app closes and
+  opens the proxy again on every return to the foreground (the stream always
+  ends in the background).
 - tsnet on iOS: `os.Executable` fallback is handled by tsnet; peerapi opens a
   kernel listener on a high port (non-peers are rejected); portmapper probes
   may trigger the Local Network prompt (`NSLocalNetworkUsageDescription` is
@@ -103,9 +121,9 @@ go test -tags "live ts_omit_logtail" -run Live .   # talks to Tailscale control,
 |---|---|
 | `start(stateDir, hostname)` | Non-blocking (waits only while a stopped node is still shutting down, up to ~5 s). On Android fails until `setInterfaces` was called. After `StartFailed` a new `start` closes the failed node and starts a new one. `stateDir` = app private dir (e.g. `filesDir/ninelink`). tsnet starts an interactive login by itself when not logged in, so only call it when the player asked to log in or is already logged in. |
 | `state()` | ipn state (`NoState`, `NeedsLogin`, `NeedsMachineAuth`, `Stopped`, `Starting`, `Running`) or `NotStarted` / `Initializing` / `StartFailed` / `Unknown`. |
-| `authURL()` | Login URL while `NeedsLogin`, else `""`. Open in the system browser; never log or store it. (The P0 screen also shows it as selectable text + QR, FLAG_SECURE, only while NeedsLogin, so the login can be finished on another device. iOS has no FLAG_SECURE: the iOS P0 screen hides the link and QR in the app-switcher snapshot and while the screen is recorded, mirrored or AirPlayed.) |
+| `authURL()` | Login URL while `NeedsLogin`, else `""`. Open in the system browser; never log or store it. (The login screen also shows it as selectable text + QR, on Android with FLAG_SECURE, only while NeedsLogin, so the login can be finished on another device. iOS has no FLAG_SECURE: the iOS screen hides the link and QR in the app-switcher snapshot and while the screen is recorded, mirrored or AirPlayed.) |
 | `self()` | JSON `{loginName, displayName, tailnet, ips[], userID, hostName, dnsName, keyExpiry}`; `{}` if not logged in. |
-| `peers()` | JSON `[{hostName, dnsName, ips[], online, os, userID, loginName, sharee, expired, keyExpiry}]`. |
+| `peers()` | JSON `[{id, hostName, dnsName, ips[], online, os, userID, loginName, sharee, expired, keyExpiry}]`. |
 | `logout()` | Logs out, stops, deletes `stateDir/tailscaled*`. If the node is not running (StartFailed/stopped) it still stops it and deletes the local state of the last `start`, but returns an error saying control was not told. Never wipes a node started meanwhile. |
 | `stop()` | Stops proxies and node; login state kept. |
 | `setInterfaces(json)` | Interface list for Android 11+ (netlink blocked). Format below. Call before `start` and on every network change. |
@@ -151,8 +169,8 @@ It feeds `netmon.RegisterInterfaceGetter` and, on Android,
   files (tsnet/tsnet.go:1136-1139); `envknob.SetNoLogsNoSupport()` makes the
   logtail transport a no-op and blocks network flow logs; `logtail.Disable()`
   as a third layer. Verified on the host: no `tailscaled.log.conf` /
-  `tailscaled.log*.txt` are created. Packet capture on a phone is still a P0
-  test item.
+  `tailscaled.log*.txt` are created. Not yet confirmed
+  with a packet capture on a phone.
 - **No AuthURL in logcat**: tsnet `Logf`/`UserLogf` and the Go `log` package
   (which gomobile routes to logcat) all write to an in-memory ring with
   redaction. Panics/`println` to fd 2 still reach logcat (no secrets expected).

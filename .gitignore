@@ -6,6 +6,6 @@ Build
 DerivedData
 libs/
 
-# 9D Remote P0: NineLink xcframework, built by CI (ninelink/build-xcframework.sh)
+# 9D Remote: embedded Tailscale xcframework, built by CI (ninelink/build-xcframework.sh)
 ninelink/build/
 *.xcframework.zip

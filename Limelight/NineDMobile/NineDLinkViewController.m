@@ -2,19 +2,19 @@
 //  NineDLinkViewController.m
 //  Moonlight
 //
-//  9D Remote P0 test screen "NineLink P0" (see NineDLinkViewController.h).
+//  9D Remote screen "Play away from home" (see NineDLinkViewController.h).
 //  Plain UIKit with Auto Layout, one column in a scroll view (like NineDAboutViewController).
 //
-//  The login URL is shown only here, only while the state is NeedsLogin, and is never
-//  logged or stored. iOS has no FLAG_SECURE, so the link and its QR code are hidden
-//  while the app is inactive (app switcher snapshot) and while the screen is captured
-//  (screen recording, ReplayKit broadcast, mirroring or AirPlay: scene capture state /
-//  UIScreen.isCaptured, re-checked on change and on every status poll).
+//  The login URL is shown only here, only while a login is needed, and is never logged or
+//  stored. iOS has no FLAG_SECURE, so the link and its QR code are hidden while the app is
+//  inactive (app switcher snapshot) and while the screen is captured (screen recording,
+//  ReplayKit broadcast, mirroring or AirPlay: scene capture state / UIScreen.isCaptured,
+//  re-checked on change and on every status poll).
 //
 
 #import "NineDLinkViewController.h"
 
-#if TARGET_OS_IOS && defined(NINELINK_P0)
+#if TARGET_OS_IOS && defined(NINED_LINK)
 
 #import <CoreImage/CoreImage.h>
 #import <SafariServices/SafariServices.h>
@@ -30,38 +30,70 @@ static const CGFloat NINED_LINK_MARGIN = 20;
 static const CGFloat NINED_LINK_BUTTON_HEIGHT = 44;
 static const CGFloat NINED_LINK_QR_SIZE = 220;
 
+static NSString *const NINED_LINK_URL_DOWNLOAD = @"https://tailscale.com/download";
+static NSString *const NINED_LINK_URL_TERMS = @"https://tailscale.com/terms";
+static NSString *const NINED_LINK_URL_PRIVACY = @"https://tailscale.com/privacy-policy";
+
 static NSString *NLText(NSString *key) {
     return [NineDLink text:key];
 }
 
+static id NineDJson(NSString *json) {
+    NSData *data = [json dataUsingEncoding:NSUTF8StringEncoding];
+    if (data == nil) {
+        return nil;
+    }
+    return [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+}
+
+static NSString *NineDString(id value) {
+    return [value isKindOfClass:[NSString class]] ? (NSString *)value : @"";
+}
+
+static BOOL NineDBool(id value) {
+    return [value respondsToSelector:@selector(boolValue)] && [value boolValue];
+}
+
+// One PC of the list
+@interface NineDLinkPc : NSObject
+@property (nonatomic, copy) NSString *pcId;
+@property (nonatomic, copy) NSString *name;
+@property (nonatomic) BOOL online;
+@property (nonatomic) BOOL expired;
+@end
+
+@implementation NineDLinkPc
+@end
+
 @implementation NineDLinkViewController {
-    UILabel *_stateLabel;
-    UILabel *_accountLabel;
-    UILabel *_buildLabel;
-    UILabel *_proxyLabel;
-    UILabel *_pathLabel;
-    UILabel *_peersEmptyLabel;
-    UIButton *_startButton;
-    UIButton *_stopButton;
+    UISwitch *_switch;
+    UILabel *_statusLabel;
+    UILabel *_loginTitle;
     UIButton *_loginButton;
-    UIButton *_logoutButton;
-    UIButton *_stopProxyButton;
     UIStackView *_authBox;
     UILabel *_capturedLabel;
     UITextView *_authUrlView;
     UIImageView *_qrView;
+    UILabel *_accountLabel;
+    UIButton *_logoutButton;
+    UILabel *_peersEmptyLabel;
     UIStackView *_peersBox;
+    UILabel *_pathLabel;
+    UIButton *_advancedButton;
+    UIStackView *_advancedBox;
     UITextField *_portField;
+    UILabel *_buildLabel;
 
     NSTimer *_statusTimer;
     NSTimer *_pathTimer;
-    NSArray<NSString *> *_peerIps;   // index = peer button tag
 
+    NSArray<NineDLinkPc *> *_pcs;    // index = button tag
+    NSString *_pcsKey;               // what the list was last drawn from
+    NSString *_state;                // last polled state, "" = not known yet
     NSString *_authUrl;              // current login URL ("" when none)
     NSString *_qrForUrl;
-    NSString *_lastPeersJson;
-    NSString *_lastState;
-    BOOL _busy;
+    BOOL _openLoginWhenReady;        // the login button was pressed before there was a URL
+    BOOL _busy;                      // turning on / off, logging out
     BOOL _statusInFlight;
     BOOL _pathInFlight;
     BOOL _appInactive;
@@ -75,6 +107,10 @@ static NSString *NLText(NSString *key) {
     while (presenter.presentedViewController != nil && !presenter.presentedViewController.isBeingDismissed) {
         presenter = presenter.presentedViewController;
     }
+    if ([presenter isKindOfClass:[UINavigationController class]] &&
+        [((UINavigationController *)presenter).viewControllers.firstObject isKindOfClass:[NineDLinkViewController class]]) {
+        return; // already open (double tap)
+    }
     NineDLinkViewController *vc = [[NineDLinkViewController alloc] init];
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
     nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
@@ -87,8 +123,8 @@ static NSString *NLText(NSString *key) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     _authUrl = @"";
-    _lastState = @"";
-    _peerIps = @[];
+    _state = @"";
+    _pcs = @[];
 
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.view.backgroundColor = [UIColor systemBackgroundColor];
@@ -98,9 +134,10 @@ static NSString *NLText(NSString *key) {
                                                                              target:self
                                                                              action:@selector(closeTapped)];
     [self buildUi];
-    [self refreshProxyUi];
+    [self refreshUi];
 
     __weak NineDLinkViewController *weakSelf = self;
+    // Only the version number: starts nothing
     [NineDLink fetchBuildInfo:^(NSString *json) {
         [weakSelf showBuildInfo:json];
     }];
@@ -134,7 +171,7 @@ static NSString *NLText(NSString *key) {
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    // Also called again when Safari or the Logs view closes: never two timers
+    // Also called again when Safari or the log view closes: never two timers
     [_statusTimer invalidate];
     [_pathTimer invalidate];
     __weak NineDLinkViewController *weakSelf = self;
@@ -153,11 +190,16 @@ static NSString *NLText(NSString *key) {
     // Safari (login) covers this screen without stopping the polling: only a real close
     // stops it
     if (self.isBeingDismissed || self.navigationController.isBeingDismissed || self.isMovingFromParentViewController) {
-        [_statusTimer invalidate];
-        [_pathTimer invalidate];
-        _statusTimer = nil;
-        _pathTimer = nil;
+        [self.view endEditing:YES];
+        [self stopTimers];
     }
+}
+
+- (void)stopTimers {
+    [_statusTimer invalidate];
+    [_pathTimer invalidate];
+    _statusTimer = nil;
+    _pathTimer = nil;
 }
 
 - (void)appWillResignActive {
@@ -204,10 +246,8 @@ static NSString *NLText(NSString *key) {
 }
 
 - (void)closeTapped {
-    [_statusTimer invalidate];
-    [_pathTimer invalidate];
-    _statusTimer = nil;
-    _pathTimer = nil;
+    [self.view endEditing:YES]; // applies a port being typed
+    [self stopTimers];
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
@@ -251,54 +291,139 @@ static NSString *NLText(NSString *key) {
 
 // ---- UI updates (main thread) ----
 
-- (void)showStatus:(NineDLinkStatus *)status {
-    NSString *state = status.state ?: @"";
-    _lastState = state;
-    _stateLabel.text = [NSString stringWithFormat:NLText(@"state"), [self describeState:state], state];
-    [self updateButtons];
+- (BOOL)isOn {
+    return [NineDLink isEnabled];
+}
 
-    // Login link: only while NeedsLogin, cleared as soon as the state moves on
-    [self showAuthUrl:status.authURL ?: @""];
+- (BOOL)isLoggedIn {
+    return [self isOn] && [_state isEqualToString:@"Running"];
+}
+
+- (void)showStatus:(NineDLinkStatus *)status {
+    _state = status.state ?: @"";
+
+    // Login link: only while a login is needed, cleared as soon as the state moves on
+    [self showAuthUrl:[self isOn] ? (status.authURL ?: @"") : @""];
     // Capture can start without a notification reaching us (e.g. while Safari covers
     // this screen): re-check every poll
     [self updateAuthVisibility];
 
-    _accountLabel.text = [NSString stringWithFormat:NLText(@"account"), [self describeSelf:status.selfJson]];
+    NSString *account = [self accountFrom:status.selfJson];
+    _accountLabel.text = account;
+    _accountLabel.hidden = account.length == 0;
 
-    NSString *peers = status.peersJson ?: @"[]";
-    if (![peers isEqualToString:_lastPeersJson]) {
-        _lastPeersJson = peers;
-        [self showPeers:peers];
+    [self showPeers:status.peersJson ?: @"[]"];
+    [self refreshUi];
+
+    if ([self isLoggedIn] || ![self isOn]) {
+        _openLoginWhenReady = NO;
+        // Login done: close the Safari view by itself (Tailscale's page does not return
+        // to the app)
+        if (_safari != nil && _safari.presentingViewController != nil && !_safari.isBeingDismissed) {
+            [_safari dismissViewControllerAnimated:YES completion:nil];
+        }
     }
-    [self refreshProxyUi];
-
-    // Login done: close the Safari view by itself (Tailscale's page does not return to the app)
-    if ([state isEqualToString:@"Running"] && _safari != nil && _safari.presentingViewController != nil) {
-        [_safari dismissViewControllerAnimated:YES completion:nil];
+    else if (_openLoginWhenReady && _authUrl.length > 0 && !_appInactive &&
+             self.view.window != nil && self.navigationController.presentedViewController == nil) {
+        _openLoginWhenReady = NO;
+        [self openLoginPage];
     }
 }
 
-- (void)updateButtons {
-    BOOL notStarted = _lastState.length == 0 || [_lastState isEqualToString:@"NotStarted"] || [_lastState isEqualToString:@"StartFailed"];
-    // StartFailed: Start builds a new node (Go closes the failed one); Log out wipes a
-    // state that keeps failing (e.g. corrupt) even though control cannot be told
-    _startButton.enabled = !_busy && notStarted;
-    _stopButton.enabled = !_busy && !notStarted;
-    _logoutButton.enabled = !_busy && ([_lastState isEqualToString:@"Running"] || [_lastState isEqualToString:@"StartFailed"]);
-    _loginButton.enabled = !_busy && _authUrl.length > 0;
-    _stopProxyButton.enabled = !_busy && [NineDLink isProxyRunning];
+// Everything that depends on the switch, the state and the chosen PC
+- (void)refreshUi {
+    BOOL on = [self isOn];
+    BOOL loggedIn = [self isLoggedIn];
+
+    if (!_busy && _switch.on != on) {
+        [_switch setOn:on animated:YES];
+    }
+    _switch.enabled = !_busy;
+
+    BOOL ready = NO;
+    _statusLabel.text = [self statusTextReady:&ready];
+    _statusLabel.textColor = ready ? [UIColor systemGreenColor] : [UIColor labelColor];
+
+    // The login step is visible while this is off (so it can be found without a PC or an
+    // account) and while a login is needed, not while a stored login is being resumed
+    BOOL waitsForApproval = on && [_state isEqualToString:@"NeedsMachineAuth"];
+    BOOL needsLogin = !on || [_state isEqualToString:@"NeedsLogin"] ||
+        (_openLoginWhenReady && !loggedIn && !waitsForApproval);
+    _loginTitle.hidden = !needsLogin;
+    _loginButton.hidden = !needsLogin;
+    NSString *title = NLText(@"login_on");
+    if (on) {
+        title = NLText(_openLoginWhenReady && _authUrl.length == 0 ? @"login_wait" : @"login");
+    }
+    if (![title isEqualToString:[_loginButton titleForState:UIControlStateNormal]]) {
+        [_loginButton setTitle:title forState:UIControlStateNormal];
+    }
+    _loginButton.enabled = !_busy;
+
+    // Also while this is off, so the data can be deleted without turning it on first
+    _logoutButton.hidden = !(loggedIn || waitsForApproval || [_state isEqualToString:@"StartFailed"] ||
+                             (!on && [NineDLink hasLocalData]));
+    _logoutButton.enabled = !_busy;
+
+    _peersEmptyLabel.hidden = _pcs.count > 0;
+    _peersEmptyLabel.text = NLText(loggedIn ? @"peers_none" : @"peers_login_first");
+
+    if (![NineDLink isProxyRunning]) {
+        _pathLabel.hidden = YES;
+    }
+}
+
+- (NSString *)statusTextReady:(BOOL *)ready {
+    BOOL on = [self isOn];
+    if (_busy) {
+        return NLText(on ? @"st_starting" : @"st_stopping");
+    }
+    if (!on) {
+        return NLText(@"st_off");
+    }
+    if ([_state isEqualToString:@"NeedsLogin"]) {
+        return NLText(@"st_needs_login");
+    }
+    if ([_state isEqualToString:@"NeedsMachineAuth"]) {
+        return NLText(@"st_machine_auth");
+    }
+    if ([_state isEqualToString:@"StartFailed"]) {
+        return NLText(@"st_failed");
+    }
+    if (![_state isEqualToString:@"Running"]) {
+        return NLText(@"st_starting");
+    }
+    NSString *chosen = [NineDLink chosenPcId];
+    if (chosen == nil) {
+        return NLText(@"st_choose");
+    }
+    NSString *name = [NineDLink chosenPcName] ?: @"PC";
+    for (NineDLinkPc *pc in _pcs) {
+        if ([pc.pcId isEqualToString:chosen] && !pc.online) {
+            return [NSString stringWithFormat:NLText(@"st_pc_offline"), name];
+        }
+    }
+    if ([NineDLink isProxyRunning]) {
+        *ready = YES;
+        return [NSString stringWithFormat:NLText(@"st_pc_ready"), name];
+    }
+    NSString *error = [NineDLink lastProxyError];
+    if (error.length > 0 && ![NineDLink isProxyOpening]) {
+        return [NSString stringWithFormat:NLText(@"st_pc_error"), name, error];
+    }
+    return [NSString stringWithFormat:NLText(@"st_pc_opening"), name];
 }
 
 - (void)showAuthUrl:(NSString *)url {
     if ([url isEqualToString:_authUrl]) {
         return;
     }
-    _authUrl = url;
+    _authUrl = [url copy];
     BOOL show = url.length > 0;
     _authUrlView.text = show ? url : @"";
     if (show) {
         if (![url isEqualToString:_qrForUrl]) {
-            _qrForUrl = url;
+            _qrForUrl = _authUrl;
             _qrView.image = [self qrImageFor:url size:NINED_LINK_QR_SIZE];
         }
     }
@@ -307,180 +432,142 @@ static NSString *NLText(NSString *key) {
         _qrView.image = nil;
     }
     [self updateAuthVisibility];
-    [self updateButtons];
 }
 
-- (NSString *)describeState:(NSString *)state {
-    if ([state isEqualToString:@"NotStarted"]) return NLText(@"st_not_started");
-    if ([state isEqualToString:@"Initializing"] || [state isEqualToString:@"NoState"] || [state isEqualToString:@"Starting"]) return NLText(@"st_starting");
-    if ([state isEqualToString:@"NeedsLogin"]) return NLText(@"st_needs_login");
-    if ([state isEqualToString:@"NeedsMachineAuth"]) return NLText(@"st_machine_auth");
-    if ([state isEqualToString:@"Stopped"]) return NLText(@"st_stopped");
-    if ([state isEqualToString:@"Running"]) return NLText(@"st_running");
-    if ([state isEqualToString:@"StartFailed"]) return NLText(@"st_failed");
-    return NLText(@"st_unknown");
-}
-
-static id NineDJson(NSString *json) {
-    NSData *data = [json dataUsingEncoding:NSUTF8StringEncoding];
-    if (data == nil) {
-        return nil;
-    }
-    return [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-}
-
-static NSString *NineDString(id value) {
-    return [value isKindOfClass:[NSString class]] ? (NSString *)value : @"";
-}
-
-- (NSString *)describeSelf:(NSString *)selfJson {
-    NSDictionary *o = NineDJson(selfJson);
-    if (![o isKindOfClass:[NSDictionary class]]) {
-        return NLText(@"account_none");
+- (NSString *)accountFrom:(NSString *)selfJson {
+    NSDictionary *o = NineDJson(selfJson ?: @"{}");
+    if (![self isOn] || ![o isKindOfClass:[NSDictionary class]]) {
+        return @"";
     }
     NSString *login = NineDString(o[@"loginName"]);
     if (login.length == 0) {
-        return NLText(@"account_none");
+        return @"";
     }
-    NSMutableString *s = [NSMutableString stringWithString:login];
-    NSString *tailnet = NineDString(o[@"tailnet"]);
-    if (tailnet.length > 0) {
-        [s appendFormat:@"\n%@", [NSString stringWithFormat:NLText(@"tailnet"), tailnet]];
-    }
-    NSArray *ips = [o[@"ips"] isKindOfClass:[NSArray class]] ? o[@"ips"] : nil;
-    if (ips.count > 0) {
-        [s appendFormat:@"\n%@", [NSString stringWithFormat:NLText(@"self_ip"), [ips componentsJoinedByString:@", "]]];
-    }
+    NSMutableString *s = [NSMutableString stringWithFormat:NLText(@"account"), login];
     NSString *host = NineDString(o[@"hostName"]);
     if (host.length > 0) {
         [s appendFormat:@"\n%@", [NSString stringWithFormat:NLText(@"self_host"), host]];
     }
-    NSString *expiry = NineDString(o[@"keyExpiry"]);
-    if (expiry.length > 0) {
-        [s appendFormat:@"\n%@", [NSString stringWithFormat:NLText(@"key_expiry"), expiry]];
-    }
     return s;
 }
 
-static NSString *NineDFirstIPv4(NSArray *ips) {
-    for (id ip in ips) {
-        NSString *s = NineDString(ip);
-        if ([s containsString:@"."] && ![s containsString:@":"]) {
-            return s;
-        }
+// PCs that can be chosen: not phones, tablets or TVs, and not devices of people this
+// account only shares something with
+- (NSArray<NineDLinkPc *> *)pcsFrom:(NSString *)peersJson {
+    NSMutableArray<NineDLinkPc *> *pcs = [NSMutableArray array];
+    NSArray *peers = NineDJson(peersJson);
+    if (![peers isKindOfClass:[NSArray class]]) {
+        return pcs;
     }
-    return nil;
+    for (NSDictionary *p in peers) {
+        if (![p isKindOfClass:[NSDictionary class]] || NineDBool(p[@"sharee"])) {
+            continue;
+        }
+        NSString *os = NineDString(p[@"os"]).lowercaseString;
+        if ([os isEqualToString:@"ios"] || [os isEqualToString:@"android"] || [os isEqualToString:@"tvos"]) {
+            continue;
+        }
+        NineDLinkPc *pc = [[NineDLinkPc alloc] init];
+        pc.pcId = NineDString(p[@"id"]);
+        if (pc.pcId.length == 0) {
+            continue;
+        }
+        NSString *name = NineDString(p[@"hostName"]);
+        pc.name = name.length > 0 ? name : @"PC";
+        pc.online = NineDBool(p[@"online"]);
+        pc.expired = NineDBool(p[@"expired"]);
+        [pcs addObject:pc];
+    }
+    [pcs sortUsingComparator:^NSComparisonResult(NineDLinkPc *a, NineDLinkPc *b) {
+        if (a.online != b.online) {
+            return a.online ? NSOrderedAscending : NSOrderedDescending;
+        }
+        return [a.name localizedCaseInsensitiveCompare:b.name];
+    }];
+    return pcs;
 }
 
 - (void)showPeers:(NSString *)peersJson {
+    NSArray<NineDLinkPc *> *pcs = [self isLoggedIn] ? [self pcsFrom:peersJson] : @[];
+    NSString *chosen = [NineDLink chosenPcId];
+    NSMutableString *key = [NSMutableString stringWithString:chosen ?: @"-"];
+    for (NineDLinkPc *pc in pcs) {
+        [key appendFormat:@"\n%@ %@ %d %d", pc.pcId, pc.name, (int)pc.online, (int)pc.expired];
+    }
+    if ([key isEqualToString:_pcsKey]) {
+        return; // same list: do not redraw under the player's finger
+    }
+    _pcsKey = key;
+    _pcs = pcs;
     for (UIView *v in [_peersBox.arrangedSubviews copy]) {
         [_peersBox removeArrangedSubview:v];
         [v removeFromSuperview];
     }
-    NSMutableArray<NSString *> *ips = [NSMutableArray array];
-    NSArray *peers = NineDJson(peersJson);
-    if ([peers isKindOfClass:[NSArray class]]) {
-        for (NSDictionary *p in peers) {
-            if (![p isKindOfClass:[NSDictionary class]]) {
-                continue;
-            }
-            NSString *ip4 = NineDFirstIPv4([p[@"ips"] isKindOfClass:[NSArray class]] ? p[@"ips"] : nil);
-            if (ip4 == nil) {
-                continue;
-            }
-            NSString *name = NineDString(p[@"hostName"]);
-            NSString *os = NineDString(p[@"os"]);
-            BOOL online = [p[@"online"] respondsToSelector:@selector(boolValue)] && [p[@"online"] boolValue];
-            NSMutableString *label = [NSMutableString stringWithString:name.length > 0 ? name : @"?"];
-            if (os.length > 0) {
-                [label appendFormat:@" (%@)", os];
-            }
-            [label appendFormat:@"\n%@ - %@", ip4, NLText(online ? @"online" : @"offline")];
-            if ([p[@"expired"] respondsToSelector:@selector(boolValue)] && [p[@"expired"] boolValue]) {
-                [label appendFormat:@" - %@", NLText(@"key_expired")];
-            }
-            if ([p[@"sharee"] respondsToSelector:@selector(boolValue)] && [p[@"sharee"] boolValue]) {
-                [label appendFormat:@" - %@", NLText(@"shared")];
-            }
-            UIButton *b = [self buttonWithTitle:label action:@selector(peerTapped:)];
-            b.tag = (NSInteger)ips.count;
-            b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-            b.titleLabel.numberOfLines = 0;
-            b.titleLabel.textAlignment = NSTextAlignmentLeft;
-            b.titleLabel.font = [UIFont systemFontOfSize:16];
-            b.contentEdgeInsets = UIEdgeInsetsMake(8, 12, 8, 12);
-            [_peersBox addArrangedSubview:b];
-            [ips addObject:ip4];
+    for (NSUInteger i = 0; i < pcs.count; i++) {
+        NineDLinkPc *pc = pcs[i];
+        BOOL isChosen = [pc.pcId isEqualToString:chosen];
+        NSString *state = NLText(pc.expired ? @"key_expired" : (pc.online ? @"online" : @"offline"));
+        NSString *label = [NSString stringWithFormat:@"%@%@\n%@", isChosen ? @"\u2713 " : @"", pc.name, state];
+        UIButton *b = [self buttonWithTitle:label action:@selector(peerTapped:)];
+        b.tag = (NSInteger)i;
+        b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        b.titleLabel.numberOfLines = 0;
+        b.titleLabel.textAlignment = NSTextAlignmentLeft;
+        b.titleLabel.font = isChosen ? [UIFont boldSystemFontOfSize:16] : [UIFont systemFontOfSize:16];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        b.contentEdgeInsets = UIEdgeInsetsMake(8, 12, 8, 12);
+#pragma clang diagnostic pop
+        if (isChosen) {
+            b.accessibilityTraits |= UIAccessibilityTraitSelected;
         }
+        [_peersBox addArrangedSubview:b];
     }
-    _peerIps = ips;
-    _peersEmptyLabel.hidden = ips.count > 0;
-}
-
-- (void)refreshProxyUi {
-    NSString *peer = [NineDLink proxyPeerIp];
-    if (peer != nil) {
-        _proxyLabel.text = [NSString stringWithFormat:NLText(@"proxy_on"), NineDLinkListenIP, peer, (unsigned int)[NineDLink proxyBasePort]];
-    }
-    else {
-        NSString *error = [NineDLink lastProxyError];
-        _proxyLabel.text = error.length > 0 ? [NSString stringWithFormat:NLText(@"proxy_lost"), error] : NLText(@"proxy_off");
-        _pathLabel.hidden = YES;
-    }
-    _stopProxyButton.enabled = !_busy && peer != nil;
 }
 
 - (void)showPath:(NSString *)json {
-    if (json == nil || ![NineDLink isProxyRunning]) {
-        _pathLabel.hidden = YES;
+    NSDictionary *o = json != nil ? NineDJson(json) : nil;
+    double ms = -1;
+    if ([o isKindOfClass:[NSDictionary class]] && [o[@"latencyMs"] respondsToSelector:@selector(doubleValue)]) {
+        ms = [o[@"latencyMs"] doubleValue];
+    }
+    if (ms < 0 || ![NineDLink isProxyRunning]) {
+        _pathLabel.hidden = YES; // no answer: the status text says whether the PC is online
         return;
     }
-    NSDictionary *o = NineDJson(json);
-    NSString *text;
-    if ([o isKindOfClass:[NSDictionary class]]) {
-        double ms = [o[@"latencyMs"] respondsToSelector:@selector(doubleValue)] ? [o[@"latencyMs"] doubleValue] : -1;
-        NSString *latency = ms >= 0 ? [NSString stringWithFormat:@"%.0f", ms] : @"?";
-        NSString *error = NineDString(o[@"error"]);
-        NSString *derp = NineDString(o[@"derpRegion"]);
-        if ([o[@"direct"] respondsToSelector:@selector(boolValue)] && [o[@"direct"] boolValue]) {
-            text = [NSString stringWithFormat:NLText(@"path_direct"), NineDString(o[@"endpoint"]), latency];
-        }
-        else if (derp.length > 0) {
-            text = [NSString stringWithFormat:NLText(@"path_relay"), derp, latency];
-        }
-        else {
-            text = [NSString stringWithFormat:NLText(@"path_unknown"), error.length > 0 ? error : @"-"];
-        }
-        if (error.length > 0 && ms < 0 && ![text containsString:error]) {
-            text = [text stringByAppendingFormat:@" (%@)", error];
-        }
-    }
-    else {
-        text = [NSString stringWithFormat:NLText(@"path_unknown"), @"-"];
-    }
-    _pathLabel.text = text;
+    NSString *latency = [NSString stringWithFormat:@"%.0f", ms];
+    _pathLabel.text = [NSString stringWithFormat:NLText(NineDBool(o[@"direct"]) ? @"path_direct" : @"path_relay"), latency];
     _pathLabel.hidden = NO;
 }
 
 - (void)showBuildInfo:(NSString *)json {
     NSDictionary *o = NineDJson(json);
-    if (![o isKindOfClass:[NSDictionary class]]) {
-        _buildLabel.text = @"";
-        return;
-    }
-    BOOL logtail = ![o[@"logtailCompiledIn"] respondsToSelector:@selector(boolValue)] || [o[@"logtailCompiledIn"] boolValue];
-    _buildLabel.text = [NSString stringWithFormat:NLText(@"build"), NineDString(o[@"tailscaleVersion"]), logtail ? @"true" : @"false"];
+    NSString *version = [o isKindOfClass:[NSDictionary class]] ? NineDString(o[@"tailscaleVersion"]) : @"";
+    _buildLabel.text = version.length > 0 ? [NSString stringWithFormat:NLText(@"build"), version] : @"";
 }
 
 // ---- actions ----
 
 - (void)setBusy:(BOOL)busy {
     _busy = busy;
-    [self updateButtons];
-    [self refreshProxyUi];
+    [self refreshUi];
 }
 
-- (NineDLinkResult)reportResult {
+- (void)showMessage:(NSString *)message {
+    UIViewController *top = self.navigationController ?: self;
+    if (self.view.window == nil || top.presentedViewController != nil) {
+        [NineDMobile showToast:message];
+        return;
+    }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:NLText(@"title")
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:NLText(@"ok") style:UIAlertActionStyleDefault handler:nil]];
+    [top presentViewController:alert animated:YES completion:nil];
+}
+
+// doneText is shown on success (nil = nothing)
+- (NineDLinkResult)resultWithDoneText:(NSString *)doneText {
     __weak NineDLinkViewController *weakSelf = self;
     return ^(NSString *error) {
         NineDLinkViewController *strongSelf = weakSelf;
@@ -488,47 +575,66 @@ static NSString *NineDFirstIPv4(NSArray *ips) {
             return;
         }
         [strongSelf setBusy:NO];
-        strongSelf->_lastPeersJson = nil; // redraw
-        if (error != nil) {
-            [NineDMobile showToast:[NSString stringWithFormat:NLText(@"error"), error]];
+        NSString *message = error ?: doneText;
+        if (message != nil) {
+            [strongSelf showMessage:message];
         }
         [strongSelf pollStatus];
     };
 }
 
-- (void)startTapped {
+- (void)turnOn {
+    if (_busy) {
+        return;
+    }
+    // The switch is stored at once; the UI follows isEnabled
+    [NineDLink turnOnWithResult:[self resultWithDoneText:nil]];
+    _state = @"";
     [self setBusy:YES];
-    [NineDLink startWithResult:[self reportResult]];
+    [_switch setOn:YES animated:YES];
 }
 
-- (void)stopTapped {
+- (void)switchChanged {
+    if (_switch.on) {
+        [self turnOn];
+        return;
+    }
+    if (_busy) {
+        return;
+    }
+    _openLoginWhenReady = NO;
+    [NineDLink turnOffWithResult:[self resultWithDoneText:nil]];
+    [self clearSession];
     [self setBusy:YES];
-    [NineDLink stopWithResult:[self reportResult]];
 }
 
-- (void)logoutTapped {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:NLText(@"logout")
-                                                                   message:NLText(@"logout_confirm")
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:NLText(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
-    __weak NineDLinkViewController *weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:NLText(@"logout") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
-        NineDLinkViewController *strongSelf = weakSelf;
-        if (strongSelf == nil) {
-            return;
-        }
-        [strongSelf setBusy:YES];
-        [NineDLink logoutWithResult:[strongSelf reportResult]];
-    }]];
-    [self presentViewController:alert animated:YES completion:nil];
+// Off or logged out: nothing of the old session stays on the screen
+- (void)clearSession {
+    _state = @"";
+    [self showAuthUrl:@""];
+    _accountLabel.text = @"";
+    _accountLabel.hidden = YES;
+    [self showPeers:@"[]"];
 }
 
 - (void)loginTapped {
-    NSString *url = _authUrl;
-    if (![url hasPrefix:@"https://"]) {
+    if (![self isOn]) {
+        _openLoginWhenReady = YES;
+        [self turnOn];
         return;
     }
-    NSURL *u = [NSURL URLWithString:url];
+    if (_authUrl.length > 0) {
+        [self openLoginPage];
+        return;
+    }
+    // Opens by itself as soon as Tailscale has answered with the login page
+    _openLoginWhenReady = YES;
+    [self refreshUi];
+}
+
+- (void)openLoginPage {
+    NSString *url = _authUrl;
+    NSURL *u = [url hasPrefix:@"https://"] ? [NSURL URLWithString:url] : nil;
     if (u == nil) {
         return;
     }
@@ -541,37 +647,87 @@ static NSString *NineDFirstIPv4(NSArray *ips) {
     [self presentViewController:safari animated:YES completion:nil];
 }
 
+- (void)logoutTapped {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:NLText(@"logout")
+                                                                   message:NLText(@"logout_confirm")
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:NLText(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
+    __weak NineDLinkViewController *weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:NLText(@"logout") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        NineDLinkViewController *strongSelf = weakSelf;
+        if (strongSelf == nil || strongSelf->_busy) {
+            return;
+        }
+        strongSelf->_openLoginWhenReady = NO;
+        [NineDLink logoutWithResult:[strongSelf resultWithDoneText:NLText(@"logout_done")]];
+        [strongSelf clearSession];
+        [strongSelf setBusy:YES];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
 - (void)peerTapped:(UIButton *)sender {
-    [_portField resignFirstResponder];
-    if (sender.tag < 0 || sender.tag >= (NSInteger)_peerIps.count) {
+    [self.view endEditing:YES];
+    if (sender.tag < 0 || sender.tag >= (NSInteger)_pcs.count) {
         return;
     }
-    NSString *ip = _peerIps[(NSUInteger)sender.tag];
-    NSInteger port = [[_portField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]] integerValue];
-    // HTTPS is port - 5 and RTSP port + 21: all must stay in range
-    if (port < 6 || port > 65535 - 21) {
+    NineDLinkPc *pc = _pcs[(NSUInteger)sender.tag];
+    [NineDLink choosePcWithId:pc.pcId name:pc.name];
+    _pathLabel.hidden = YES;
+    [self pollStatus]; // redraws the check mark
+}
+
+- (void)portEdited {
+    NSString *text = [_portField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+    NSInteger port = text.integerValue;
+    if (![NineDLink isValidBasePort:port]) {
+        _portField.text = [NSString stringWithFormat:@"%u", (unsigned int)[NineDLink basePort]];
         [NineDMobile showToast:NLText(@"bad_port")];
         return;
     }
-    [self setBusy:YES];
-    [NineDLink startProxyToPeer:ip basePort:(unsigned short)port result:[self reportResult]];
+    if (port != [NineDLink basePort]) {
+        [NineDLink setBasePort:(unsigned short)port];
+    }
 }
 
-- (void)stopProxyTapped {
-    [self setBusy:YES];
-    [NineDLink stopProxyWithResult:[self reportResult]];
+- (void)advancedTapped {
+    _advancedBox.hidden = !_advancedBox.hidden;
+    [self updateAdvancedTitle];
+}
+
+- (void)updateAdvancedTitle {
+    [_advancedButton setTitle:[NSString stringWithFormat:@"%@ %@", NLText(@"advanced"), _advancedBox.hidden ? @"\u25B8" : @"\u25BE"]
+                     forState:UIControlStateNormal];
+}
+
+- (void)openWeb:(NSString *)url {
+    NSURL *u = [NSURL URLWithString:url];
+    if (u != nil) {
+        [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+    }
+}
+
+- (void)downloadTapped {
+    [self openWeb:NINED_LINK_URL_DOWNLOAD];
+}
+
+- (void)termsTapped {
+    [self openWeb:NINED_LINK_URL_TERMS];
+}
+
+- (void)privacyTapped {
+    [self openWeb:NINED_LINK_URL_PRIVACY];
 }
 
 - (void)logsTapped {
     __weak NineDLinkViewController *weakSelf = self;
     [NineDLink fetchLogs:^(NSString *logs) {
         NineDLinkViewController *strongSelf = weakSelf;
-        if (strongSelf == nil) {
-            return;
+        if (strongSelf == nil || strongSelf.navigationController.topViewController != strongSelf) {
+            return; // closed meanwhile, or the log is already open (double tap)
         }
         UIViewController *vc = [[UIViewController alloc] init];
         vc.title = NLText(@"logs");
-        vc.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
         UITextView *tv = [[UITextView alloc] init];
         tv.editable = NO;
         tv.selectable = YES;
@@ -579,22 +735,14 @@ static NSString *NineDFirstIPv4(NSArray *ips) {
         tv.text = logs.length > 0 ? logs : @"-";
         tv.backgroundColor = [UIColor systemBackgroundColor];
         vc.view = tv;
-        vc.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
-                                                                                             target:strongSelf
-                                                                                             action:@selector(closeLogs)];
-        UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
-        nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-        [strongSelf presentViewController:nav animated:YES completion:^{
+        [strongSelf.navigationController pushViewController:vc animated:YES];
+        dispatch_async(dispatch_get_main_queue(), ^{
             // Newest lines are at the end
             if (tv.text.length > 0) {
                 [tv scrollRangeToVisible:NSMakeRange(tv.text.length - 1, 1)];
             }
-        }];
+        });
     }];
-}
-
-- (void)closeLogs {
-    [self dismissViewControllerAnimated:YES completion:nil];
 }
 
 // ---- layout ----
@@ -613,24 +761,41 @@ static NSString *NineDFirstIPv4(NSArray *ips) {
     stack.spacing = 10;
     [scrollView addSubview:stack];
 
-    [stack addArrangedSubview:[self labelWithText:NLText(@"p0_note") size:13 color:[UIColor secondaryLabelColor]]];
+    UIColor *normal = [UIColor labelColor];
+    UIColor *dim = [UIColor secondaryLabelColor];
 
-    _stateLabel = [self labelWithText:@"" size:16 color:[UIColor labelColor]];
-    [stack addArrangedSubview:_stateLabel];
+    [stack addArrangedSubview:[self labelWithText:NLText(@"intro") size:15 color:normal]];
+    [stack addArrangedSubview:[self labelWithText:NLText(@"steps") size:15 color:normal]];
+    UILabel *pairFirst = [self labelWithText:NLText(@"pair_first") size:13 color:dim];
+    [stack addArrangedSubview:pairFirst];
+    [stack setCustomSpacing:20 afterView:pairFirst];
 
+    // On / off
     UIStackView *row = [[UIStackView alloc] init];
     row.axis = UILayoutConstraintAxisHorizontal;
-    row.distribution = UIStackViewDistributionFillEqually;
+    row.alignment = UIStackViewAlignmentCenter;
     row.spacing = 10;
-    _startButton = [self buttonWithTitle:NLText(@"start") action:@selector(startTapped)];
-    _stopButton = [self buttonWithTitle:NLText(@"stop") action:@selector(stopTapped)];
-    [row addArrangedSubview:_startButton];
-    [row addArrangedSubview:_stopButton];
+    UILabel *switchLabel = [self titleWithText:NLText(@"switch")];
+    [row addArrangedSubview:switchLabel];
+    _switch = [[UISwitch alloc] init];
+    _switch.on = [NineDLink isEnabled];
+    _switch.accessibilityLabel = NLText(@"switch");
+    [_switch setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_switch setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_switch addTarget:self action:@selector(switchChanged) forControlEvents:UIControlEventValueChanged];
+    [row addArrangedSubview:_switch];
     [stack addArrangedSubview:row];
+    _statusLabel = [self labelWithText:@"" size:16 color:normal];
+    [stack addArrangedSubview:_statusLabel];
+    [stack setCustomSpacing:20 afterView:_statusLabel];
 
-    // Login
-    _loginButton = [self buttonWithTitle:NLText(@"login") action:@selector(loginTapped)];
-    _loginButton.enabled = NO;
+    // Step 2: login
+    _loginTitle = [self titleWithText:NLText(@"step_login")];
+    [stack addArrangedSubview:_loginTitle];
+    _loginButton = [self buttonWithTitle:NLText(@"login_on") action:@selector(loginTapped)];
+    _loginButton.backgroundColor = [UIColor systemBlueColor];
+    [_loginButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [_loginButton setTitleColor:[UIColor colorWithWhite:1.0 alpha:0.5] forState:UIControlStateDisabled];
     [stack addArrangedSubview:_loginButton];
 
     _authBox = [[UIStackView alloc] init];
@@ -638,7 +803,7 @@ static NSString *NineDFirstIPv4(NSArray *ips) {
     _authBox.alignment = UIStackViewAlignmentFill;
     _authBox.spacing = 8;
     _authBox.hidden = YES;
-    [_authBox addArrangedSubview:[self labelWithText:NLText(@"login_hint") size:14 color:[UIColor labelColor]]];
+    [_authBox addArrangedSubview:[self labelWithText:NLText(@"login_hint") size:14 color:normal]];
     _authUrlView = [[UITextView alloc] init];
     _authUrlView.editable = NO;
     _authUrlView.selectable = YES; // can be copied to finish the login on another device
@@ -655,75 +820,83 @@ static NSString *NineDFirstIPv4(NSArray *ips) {
     [_authBox addArrangedSubview:_qrView];
     [_authBox addArrangedSubview:[self labelWithText:NLText(@"login_warning") size:13 color:[UIColor systemOrangeColor]]];
     [stack addArrangedSubview:_authBox];
-    [stack setCustomSpacing:16 afterView:_authBox];
 
     // Shown instead of the link / QR while the screen is recorded or mirrored
     _capturedLabel = [self labelWithText:NLText(@"login_captured") size:14 color:[UIColor systemOrangeColor]];
     _capturedLabel.hidden = YES;
     [stack addArrangedSubview:_capturedLabel];
-    [stack setCustomSpacing:16 afterView:_capturedLabel];
 
-    _accountLabel = [self labelWithText:@"" size:15 color:[UIColor labelColor]];
+    _accountLabel = [self labelWithText:@"" size:15 color:normal];
+    _accountLabel.hidden = YES;
     [stack addArrangedSubview:_accountLabel];
-
     _logoutButton = [self buttonWithTitle:NLText(@"logout") action:@selector(logoutTapped)];
-    _logoutButton.enabled = NO;
+    _logoutButton.hidden = YES;
     [stack addArrangedSubview:_logoutButton];
 
-    // Peers + tunnel
-    UILabel *peersTitle = [self labelWithText:NLText(@"peers") size:16 color:[UIColor labelColor]];
-    peersTitle.font = [UIFont boldSystemFontOfSize:16];
-    [stack setCustomSpacing:20 afterView:_logoutButton];
+    // Step 3: the PC
+    UILabel *peersTitle = [self titleWithText:NLText(@"step_pc")];
     [stack addArrangedSubview:peersTitle];
-
-    UIStackView *portRow = [[UIStackView alloc] init];
-    portRow.axis = UILayoutConstraintAxisHorizontal;
-    portRow.spacing = 8;
-    portRow.alignment = UIStackViewAlignmentCenter;
-    UILabel *portLabel = [self labelWithText:NLText(@"base_port") size:14 color:[UIColor labelColor]];
-    [portLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [portRow addArrangedSubview:portLabel];
-    _portField = [[UITextField alloc] init];
-    _portField.keyboardType = UIKeyboardTypeNumberPad;
-    _portField.borderStyle = UITextBorderStyleRoundedRect;
-    _portField.text = [NSString stringWithFormat:@"%u", (unsigned int)NineDLinkDefaultBasePort];
-    [_portField.widthAnchor constraintEqualToConstant:100].active = YES;
-    [portRow addArrangedSubview:_portField];
-    [portRow addArrangedSubview:[[UIView alloc] init]]; // filler
-    [stack addArrangedSubview:portRow];
-
-    _peersEmptyLabel = [self labelWithText:NLText(@"peers_none") size:14 color:[UIColor secondaryLabelColor]];
+    _peersEmptyLabel = [self labelWithText:@"" size:14 color:dim];
     [stack addArrangedSubview:_peersEmptyLabel];
     _peersBox = [[UIStackView alloc] init];
     _peersBox.axis = UILayoutConstraintAxisVertical;
     _peersBox.spacing = 8;
     [stack addArrangedSubview:_peersBox];
-
-    _proxyLabel = [self labelWithText:@"" size:15 color:[UIColor labelColor]];
-    [stack setCustomSpacing:16 afterView:_peersBox];
-    [stack addArrangedSubview:_proxyLabel];
-    _pathLabel = [self labelWithText:@"" size:15 color:[UIColor labelColor]];
+    _pathLabel = [self labelWithText:@"" size:14 color:dim];
     _pathLabel.hidden = YES;
     [stack addArrangedSubview:_pathLabel];
-    _stopProxyButton = [self buttonWithTitle:NLText(@"proxy_stop") action:@selector(stopProxyTapped)];
-    _stopProxyButton.enabled = NO;
-    [stack addArrangedSubview:_stopProxyButton];
-    [stack addArrangedSubview:[self labelWithText:NLText(@"proxy_hint") size:13 color:[UIColor secondaryLabelColor]]];
 
-    // Diagnostics
-    UIButton *logs = [self buttonWithTitle:NLText(@"logs") action:@selector(logsTapped)];
-    [stack addArrangedSubview:logs];
-    _buildLabel = [self labelWithText:@"" size:12 color:[UIColor secondaryLabelColor]];
-    [stack addArrangedSubview:_buildLabel];
+    // Tailscale is somebody else's service
+    [stack addArrangedSubview:[self separator]];
+    [stack addArrangedSubview:[self labelWithText:[NSString stringWithFormat:NLText(@"about_ts"), [NineDLink hostname]]
+                                             size:13 color:dim]];
+    [stack addArrangedSubview:[self linkWithTitle:NLText(@"get_ts") action:@selector(downloadTapped)]];
+    [stack addArrangedSubview:[self linkWithTitle:NLText(@"ts_terms") action:@selector(termsTapped)]];
+    [stack addArrangedSubview:[self linkWithTitle:NLText(@"ts_privacy") action:@selector(privacyTapped)]];
+
+    // Advanced (closed)
+    _advancedButton = [self linkWithTitle:@"" action:@selector(advancedTapped)];
+    [stack addArrangedSubview:_advancedButton];
+    _advancedBox = [[UIStackView alloc] init];
+    _advancedBox.axis = UILayoutConstraintAxisVertical;
+    _advancedBox.spacing = 10;
+    _advancedBox.hidden = YES;
+    [self updateAdvancedTitle];
+    UIStackView *portRow = [[UIStackView alloc] init];
+    portRow.axis = UILayoutConstraintAxisHorizontal;
+    portRow.spacing = 8;
+    portRow.alignment = UIStackViewAlignmentCenter;
+    UILabel *portLabel = [self labelWithText:NLText(@"base_port") size:14 color:normal];
+    [portLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [portRow addArrangedSubview:portLabel];
+    _portField = [[UITextField alloc] init];
+    _portField.keyboardType = UIKeyboardTypeNumberPad;
+    _portField.borderStyle = UITextBorderStyleRoundedRect;
+    _portField.text = [NSString stringWithFormat:@"%u", (unsigned int)[NineDLink basePort]];
+    [_portField addTarget:self action:@selector(portEdited) forControlEvents:UIControlEventEditingDidEnd];
+    [_portField.widthAnchor constraintEqualToConstant:100].active = YES;
+    [portRow addArrangedSubview:_portField];
+    [portRow addArrangedSubview:[[UIView alloc] init]]; // filler
+    [_advancedBox addArrangedSubview:portRow];
+    [_advancedBox addArrangedSubview:[self buttonWithTitle:NLText(@"logs") action:@selector(logsTapped)]];
+    [_advancedBox addArrangedSubview:[self labelWithText:NLText(@"logs_note") size:12 color:dim]];
+    _buildLabel = [self labelWithText:@"" size:12 color:dim];
+    [_advancedBox addArrangedSubview:_buildLabel];
+    [stack addArrangedSubview:_advancedBox];
 
     UILayoutGuide *safeArea = self.view.safeAreaLayoutGuide;
     UILayoutGuide *contentGuide = scrollView.contentLayoutGuide;
     UILayoutGuide *frameGuide = scrollView.frameLayoutGuide;
+    // Above the keyboard, so the port field at the end stays visible
+    NSLayoutYAxisAnchor *bottom = self.view.bottomAnchor;
+    if (@available(iOS 15.0, *)) {
+        bottom = self.view.keyboardLayoutGuide.topAnchor;
+    }
     NSLayoutConstraint *preferredWidth = [stack.widthAnchor constraintEqualToConstant:NINED_LINK_MAX_WIDTH];
     preferredWidth.priority = UILayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
         [scrollView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
-        [scrollView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [scrollView.bottomAnchor constraintEqualToAnchor:bottom],
         [scrollView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [scrollView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [contentGuide.widthAnchor constraintEqualToAnchor:frameGuide.widthAnchor],
@@ -746,6 +919,20 @@ static NSString *NineDFirstIPv4(NSArray *ips) {
     return label;
 }
 
+- (UILabel *)titleWithText:(NSString *)text {
+    UILabel *label = [self labelWithText:text size:17 color:[UIColor labelColor]];
+    label.font = [UIFont boldSystemFontOfSize:17];
+    label.accessibilityTraits |= UIAccessibilityTraitHeader;
+    return label;
+}
+
+- (UIView *)separator {
+    UIView *line = [[UIView alloc] init];
+    line.backgroundColor = [UIColor separatorColor];
+    [line.heightAnchor constraintEqualToConstant:1].active = YES;
+    return line;
+}
+
 - (UIButton *)buttonWithTitle:(NSString *)title action:(SEL)action {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     [button setTitle:title forState:UIControlStateNormal];
@@ -756,6 +943,16 @@ static NSString *NineDFirstIPv4(NSArray *ips) {
     button.layer.cornerRadius = 10;
     button.clipsToBounds = YES;
     [button.heightAnchor constraintGreaterThanOrEqualToConstant:NINED_LINK_BUTTON_HEIGHT].active = YES;
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+
+- (UIButton *)linkWithTitle:(NSString *)title action:(SEL)action {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    [button setTitle:title forState:UIControlStateNormal];
+    button.titleLabel.font = [UIFont systemFontOfSize:15];
+    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:36].active = YES;
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
 }

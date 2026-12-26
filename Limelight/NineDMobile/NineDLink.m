@@ -2,12 +2,12 @@
 //  NineDLink.m
 //  Moonlight
 //
-//  9D Remote P0 "NineLink" (see NineDLink.h). Mirrors the Android P0 (NineLinkP0.java).
+//  9D Remote "Play away from home" (see NineDLink.h).
 //
 
 #import "NineDLink.h"
 
-#if TARGET_OS_IOS && defined(NINELINK_P0)
+#if TARGET_OS_IOS && defined(NINED_LINK)
 
 #import <UIKit/UIKit.h>
 #import <Network/Network.h>
@@ -20,12 +20,22 @@
 NSString *const NineDLinkListenIP = @"127.0.0.1";
 const unsigned short NineDLinkDefaultBasePort = 47989;
 
-static NSString *const NineDLinkHostSuffixKey = @"NineLinkP0HostSuffix";
+// Standard NSUserDefaults. The peer id is Tailscale's stable node id, no key or account.
+static NSString *const NineDLinkEnabledKey = @"9d_away_on";
+static NSString *const NineDLinkPcIdKey = @"9d_away_pc_id";
+static NSString *const NineDLinkPcNameKey = @"9d_away_pc_name";
+static NSString *const NineDLinkPortKey = @"9d_away_port";
+static NSString *const NineDLinkHostSuffixKey = @"9d_away_host_suffix";
 // Network changes come in bursts: one SetDefaultInterface + Rebind per burst
 static const int64_t NINED_LINK_NET_DEBOUNCE_NS = 500 * NSEC_PER_MSEC;
-// After a return to the foreground the node may need a few seconds to be Running again
-// before the proxy can be reopened (checked once a second, up to this many times)
-static const int NINED_LINK_PROXY_RETRIES = 20;
+// After a launch or a return to the foreground the node needs a few seconds (more on a weak
+// mobile network) to be Running before the proxy can be opened: checked once a second, up
+// to this many times. Later network changes and the screen try again.
+static const int NINED_LINK_OPEN_RETRIES = 60;
+// Running, but the PC is not in the device list yet or the proxy does not open
+static const int NINED_LINK_OPEN_MISSES = 8;
+// The screen's status poll tries again this long after a failed attempt
+static const NSTimeInterval NINED_LINK_RETRY_AFTER = 10.0;
 
 @implementation NineDLinkStatus
 @end
@@ -33,15 +43,15 @@ static const int NINED_LINK_PROXY_RETRIES = 20;
 // ---- proxy state read by the hooks (any thread, under sLock) ----
 static os_unfair_lock sLock = OS_UNFAIR_LOCK_INIT;
 static BOOL sProxyRunning;
-static NSString *sProxyPeer;
+static BOOL sProxyOpening;
+static NSString *sProxyPeer;        // Tailscale IPv4 of the PC
 static unsigned short sProxyPort;
 static NSString *sProxyError;
 
 // ---- touched only on the serial queue ----
-static BOOL sNodeWanted;            // started on the P0 screen and not stopped since
-static NSString *sWantedPeer;       // proxy the tester opened (kept across foreground restarts)
-static unsigned short sWantedPort;
+static BOOL sNodeWanted;            // turned on and not turned off since
 static NSUInteger sProxyGeneration; // bumped on every proxy change, cancels stale retries
+static NSTimeInterval sLastFailure; // uptime of the last failed attempt, 0 = none
 static nw_path_monitor_t sPathMonitor;
 static NSString *sDefaultIfName;
 static NSUInteger sNetGeneration;
@@ -51,14 +61,9 @@ static dispatch_queue_t NineDLinkQueue(void) {
     static dispatch_queue_t queue;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        queue = dispatch_queue_create("online.ninedragons.ninelink", DISPATCH_QUEUE_SERIAL);
+        queue = dispatch_queue_create("online.ninedragons.away", DISPATCH_QUEUE_SERIAL);
     });
     return queue;
-}
-
-static NSString *NineDLinkErrorText(NSError *error) {
-    NSString *text = error.localizedDescription;
-    return text.length > 0 ? text : @"error";
 }
 
 static void NineDLinkPost(NineDLinkResult result, NSString *error) {
@@ -69,9 +74,10 @@ static void NineDLinkPost(NineDLinkResult result, NSString *error) {
     }
 }
 
-static void NineDLinkSetProxyState(BOOL running, NSString *peer, unsigned short port, NSString *error) {
+static void NineDLinkSetProxyState(BOOL running, BOOL opening, NSString *peer, unsigned short port, NSString *error) {
     os_unfair_lock_lock(&sLock);
     sProxyRunning = running;
+    sProxyOpening = opening;
     sProxyPeer = running ? [peer copy] : nil;
     sProxyPort = running ? port : 0;
     sProxyError = [error copy];
@@ -82,111 +88,137 @@ static void NineDLinkSetProxyState(BOOL running, NSString *peer, unsigned short 
 
 static NSDictionary<NSString *, NSString *> *NineDLinkTextsEnglish(void) {
     return @{
-        @"title": @"NineLink P0",
-        @"menu": @"NineLink P0 (play away from home)",
-        @"p0_note": @"P0 test build, not for release. Logs this phone into your own Tailscale account inside the app (no VPN). The PC must run the official Tailscale app with the same account.",
-        @"state": @"State: %@ (%@)",
-        @"st_not_started": @"node off",
-        @"st_starting": @"starting",
-        @"st_needs_login": @"login needed",
-        @"st_machine_auth": @"waiting for device approval in the Tailscale admin console",
-        @"st_stopped": @"stopped",
-        @"st_running": @"ready",
-        @"st_failed": @"start failed (see Logs)",
-        @"st_unknown": @"unknown",
-        @"start": @"Start node",
-        @"stop": @"Stop node",
+        @"title": @"Play away from home",
+        @"intro": @"Play on your own PC at home while you are on mobile data or another Wi-Fi. At home you do not need this: the app always uses your own Wi-Fi first.",
+        @"steps": @"1. On the PC: install the official Tailscale app and log in. Leave the PC on.\n2. Here: turn this on and log in to Tailscale with the same account.\n3. Choose your PC in the list below. Then go back and start the game as usual.",
+        @"pair_first": @"The PC must already be paired with 9D Remote. Do that once at home, on the same Wi-Fi: \"Scan QR\" on the PC list.",
+        @"switch": @"Play away from home",
+        @"st_off": @"Off. While it is off, nothing is sent to Tailscale.",
+        @"st_starting": @"Connecting to Tailscale…",
+        @"st_stopping": @"Please wait…",
+        @"st_needs_login": @"On. Next step: log in to Tailscale.",
+        @"st_machine_auth": @"Waiting for this device to be approved in the admin console of your Tailscale account.",
+        @"st_failed": @"Tailscale could not start. Check the internet connection, then turn this off and on again.",
+        @"st_choose": @"Logged in. Next step: choose your PC below.",
+        @"st_pc_opening": @"Connecting to %@…",
+        @"st_pc_ready": @"Ready: %@. Go back and start the game as usual.",
+        @"st_pc_offline": @"%@ is not online in Tailscale. Turn the PC on and check that its Tailscale app is logged in.",
+        @"st_pc_error": @"Cannot connect to %@. %@",
+        @"step_login": @"Step 2: log in to Tailscale",
         @"login": @"Log in to Tailscale",
-        @"login_hint": @"Log in in the browser; it closes by itself when the login is done (or tap Done). You can also open this link or scan this QR code on another device:",
-        @"login_warning": @"Do not share this link or QR code: whoever opens it first adds this phone to their Tailscale account.",
-        @"login_captured": @"The screen is being recorded, mirrored or AirPlayed, so the login link and QR code are hidden. Stop it to see them, or use \"Log in to Tailscale\" above.",
+        @"login_on": @"Turn on and log in to Tailscale",
+        @"login_wait": @"Getting the login page…",
+        @"login_hint": @"Log in on the page that opens. It closes by itself when you are done. You can also log in with another device: open this link there or scan this QR code.",
+        @"login_warning": @"Do not share this link or QR code: whoever opens it first adds this device to their own Tailscale account.",
+        @"login_captured": @"The screen is being recorded, mirrored or shown over AirPlay, so the login link and QR code are hidden. Stop that to see them, or use the login button above.",
         @"account": @"Account: %@",
-        @"account_none": @"(not logged in)",
-        @"tailnet": @"Tailnet: %@",
-        @"self_ip": @"This phone: %@",
-        @"self_host": @"Device name: %@",
-        @"key_expiry": @"Key expires: %@",
-        @"logout": @"Log out",
-        @"logout_confirm": @"Log this phone out of Tailscale and delete its node key? You will have to log in again.",
+        @"self_host": @"This device's name: %@",
+        @"logout": @"Log out of Tailscale",
+        @"logout_confirm": @"Log this device out of Tailscale, turn \"Play away from home\" off and delete its Tailscale data from this device? Next time you have to log in again.",
+        @"logout_done": @"Logged out. The Tailscale data was deleted from this device.",
+        @"logout_local": @"The Tailscale data was deleted from this device. Tailscale could not be told, so this device may still be in the device list of your Tailscale account; you can remove it there.",
         @"cancel": @"Cancel",
         @"close": @"Close",
         @"ok": @"OK",
-        @"peers": @"Devices in this Tailscale account (tap the PC to connect)",
-        @"peers_none": @"No devices yet",
+        @"step_pc": @"Step 3: choose your PC",
+        @"peers_login_first": @"Your PCs are listed here after you log in.",
+        @"peers_none": @"No PC found in this Tailscale account. Install the Tailscale app on the PC and log in there with the same account.",
         @"online": @"online",
         @"offline": @"offline",
-        @"key_expired": @"key expired",
-        @"shared": @"shared device",
-        @"base_port": @"Sunshine HTTP port:",
-        @"bad_port": @"Invalid port",
-        @"proxy_on": @"Tunnel: %@ → %@ (port %u) running",
-        @"proxy_off": @"Tunnel: off",
-        @"proxy_lost": @"Tunnel lost after returning to the app: %@",
-        @"proxy_stop": @"Stop tunnel",
-        @"proxy_hint": @"While the tunnel runs, a saved PC that is not reachable on Wi-Fi or Tailscale shows up online through it. Go back to the PC list and start the game as usual. The tunnel is reopened each time you come back to the app.",
-        @"path_direct": @"Path: direct (%@), %@ ms",
-        @"path_relay": @"Path: relay (DERP %@), %@ ms",
-        @"path_unknown": @"Path: unknown (%@)",
-        @"logs": @"Logs",
-        @"build": @"Tailscale %@ · log upload compiled in: %@",
-        @"error": @"Error: %@",
-        @"pair_blocked": @"Pairing through the tunnel is not allowed. Pair at home, on the same Wi-Fi as the PC.",
+        @"key_expired": @"login expired, log in again on the PC",
+        @"path_direct": @"Connection: direct, %@ ms",
+        @"path_relay": @"Connection: through a Tailscale relay (may be slower), %@ ms",
+        @"about_ts": @"Tailscale is a separate service by Tailscale Inc., with its own account, terms and privacy policy. 9D Remote is not affiliated with Tailscale Inc. and never sees your Tailscale password.\n\nWhile this is on, this device is in your Tailscale account as \"%@\". The game picture, sound and your key presses go between your PC and this device only, encrypted by Tailscale.",
+        @"get_ts": @"Get Tailscale for the PC",
+        @"ts_terms": @"Tailscale terms",
+        @"ts_privacy": @"Tailscale privacy policy",
+        @"advanced": @"Advanced",
+        @"base_port": @"Port of the PC (Sunshine):",
+        @"bad_port": @"This port cannot be used",
+        @"logs": @"Technical log",
+        @"logs_note": @"Kept only in memory on this device, never sent.",
+        @"build": @"Tailscale client %@",
+        @"pair_blocked": @"This PC has to be paired at home, on the same Wi-Fi as the PC. It cannot be paired from outside.",
+        @"err_not_found": @"This PC is no longer in your Tailscale account.",
+        @"err_timeout": @"Tailscale does not answer. Check the internet connection.",
+        @"err_login": @"Log in to Tailscale again.",
+        @"err_ports": @"Another app on this device is using the ports. Close it and try again.",
+        @"err_open": @"Please try again.",
+        @"err_storage": @"Cannot save data on this device. Check the free space.",
     };
 }
 
 static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
     return @{
-        @"title": @"NineLink P0",
-        @"menu": @"NineLink P0 (chơi ngoài nhà)",
-        @"p0_note": @"Bản thử P0, không phát hành. Đăng nhập điện thoại này vào tài khoản Tailscale của chính bạn ngay trong app (không dùng VPN). PC phải chạy app Tailscale chính thức cùng tài khoản.",
-        @"state": @"Trạng thái: %@ (%@)",
-        @"st_not_started": @"node đang tắt",
-        @"st_starting": @"đang khởi động",
-        @"st_needs_login": @"cần đăng nhập",
-        @"st_machine_auth": @"chờ duyệt thiết bị trong trang quản trị Tailscale",
-        @"st_stopped": @"đã dừng",
-        @"st_running": @"đã sẵn sàng",
-        @"st_failed": @"khởi động lỗi (xem Nhật ký)",
-        @"st_unknown": @"chưa rõ",
-        @"start": @"Bật node",
-        @"stop": @"Tắt node",
+        @"title": @"Chơi ngoài nhà",
+        @"intro": @"Chơi trên PC ở nhà của bạn khi đang dùng 4G/5G hoặc Wi-Fi khác. Ở nhà thì không cần: app luôn dùng Wi-Fi nhà trước.",
+        @"steps": @"1. Trên PC: cài app Tailscale chính thức và đăng nhập. Để PC mở.\n2. Ở đây: bật công tắc bên dưới và đăng nhập Tailscale bằng cùng tài khoản.\n3. Chọn PC của bạn trong danh sách bên dưới. Sau đó quay lại và vào game như bình thường.",
+        @"pair_first": @"PC phải được ghép với 9D Remote từ trước. Chỉ cần ghép một lần ở nhà, cùng Wi-Fi: nút \"Quét QR\" ở danh sách PC.",
+        @"switch": @"Chơi ngoài nhà",
+        @"st_off": @"Đang tắt. Khi tắt, app không gửi gì tới Tailscale.",
+        @"st_starting": @"Đang kết nối Tailscale…",
+        @"st_stopping": @"Chờ một chút…",
+        @"st_needs_login": @"Đã bật. Bước tiếp theo: đăng nhập Tailscale.",
+        @"st_machine_auth": @"Đang chờ duyệt máy này trong trang quản trị tài khoản Tailscale của bạn.",
+        @"st_failed": @"Không khởi động được Tailscale. Kiểm tra mạng rồi tắt và bật lại.",
+        @"st_choose": @"Đã đăng nhập. Bước tiếp theo: chọn PC bên dưới.",
+        @"st_pc_opening": @"Đang nối tới %@…",
+        @"st_pc_ready": @"Đã sẵn sàng: %@. Quay lại và vào game như bình thường.",
+        @"st_pc_offline": @"%@ không trực tuyến trên Tailscale. Hãy mở PC và kiểm tra app Tailscale trên PC đã đăng nhập.",
+        @"st_pc_error": @"Không nối được tới %@. %@",
+        @"step_login": @"Bước 2: đăng nhập Tailscale",
         @"login": @"Đăng nhập Tailscale",
-        @"login_hint": @"Đăng nhập trên trình duyệt; đăng nhập xong trình duyệt tự đóng (hoặc bấm Xong). Cũng có thể mở link hoặc quét mã QR này trên máy khác:",
-        @"login_warning": @"Không chia sẻ link/mã QR này: ai mở trước thì điện thoại này vào tài khoản Tailscale của người đó.",
-        @"login_captured": @"Màn hình đang bị quay, chiếu hoặc phát AirPlay nên link và mã QR đăng nhập bị ẩn. Tắt đi để xem, hoặc bấm \"Đăng nhập Tailscale\" ở trên.",
+        @"login_on": @"Bật và đăng nhập Tailscale",
+        @"login_wait": @"Đang lấy trang đăng nhập…",
+        @"login_hint": @"Đăng nhập trên trang vừa mở. Xong thì trang tự đóng. Cũng có thể đăng nhập bằng máy khác: mở link này hoặc quét mã QR này trên máy đó.",
+        @"login_warning": @"Không chia sẻ link hay mã QR này: ai mở trước thì máy này vào tài khoản Tailscale của người đó.",
+        @"login_captured": @"Màn hình đang bị quay, chiếu hoặc phát AirPlay nên link và mã QR đăng nhập bị ẩn. Tắt đi để xem, hoặc bấm nút đăng nhập ở trên.",
         @"account": @"Tài khoản: %@",
-        @"account_none": @"(chưa đăng nhập)",
-        @"tailnet": @"Tailnet: %@",
-        @"self_ip": @"Điện thoại này: %@",
-        @"self_host": @"Tên thiết bị: %@",
-        @"key_expiry": @"Khóa hết hạn: %@",
-        @"logout": @"Đăng xuất",
-        @"logout_confirm": @"Đăng xuất điện thoại này khỏi Tailscale và xóa khóa node? Lần sau phải đăng nhập lại.",
+        @"self_host": @"Tên của máy này: %@",
+        @"logout": @"Đăng xuất Tailscale",
+        @"logout_confirm": @"Đăng xuất máy này khỏi Tailscale, tắt \"Chơi ngoài nhà\" và xóa dữ liệu Tailscale trên máy này? Lần sau phải đăng nhập lại.",
+        @"logout_done": @"Đã đăng xuất. Dữ liệu Tailscale trên máy này đã được xóa.",
+        @"logout_local": @"Đã xóa dữ liệu Tailscale trên máy này. Chưa báo được cho Tailscale nên máy này có thể vẫn còn trong danh sách thiết bị của tài khoản Tailscale; bạn có thể xóa ở đó.",
         @"cancel": @"Hủy",
         @"close": @"Đóng",
         @"ok": @"OK",
-        @"peers": @"Máy trong tài khoản Tailscale này (chạm vào PC để nối)",
-        @"peers_none": @"Chưa thấy máy nào",
+        @"step_pc": @"Bước 3: chọn PC của bạn",
+        @"peers_login_first": @"Đăng nhập xong, PC của bạn sẽ hiện ở đây.",
+        @"peers_none": @"Không thấy PC nào trong tài khoản Tailscale này. Hãy cài app Tailscale trên PC và đăng nhập cùng tài khoản.",
         @"online": @"trực tuyến",
         @"offline": @"ngoại tuyến",
-        @"key_expired": @"khóa hết hạn",
-        @"shared": @"máy được chia sẻ",
-        @"base_port": @"Cổng HTTP Sunshine:",
-        @"bad_port": @"Cổng không hợp lệ",
-        @"proxy_on": @"Đường hầm: %@ → %@ (cổng %u) đang chạy",
-        @"proxy_off": @"Đường hầm: tắt",
-        @"proxy_lost": @"Mất đường hầm sau khi quay lại app: %@",
-        @"proxy_stop": @"Tắt đường hầm",
-        @"proxy_hint": @"Khi đường hầm chạy, PC đã lưu mà không tới được qua Wi-Fi hay Tailscale sẽ hiện trực tuyến qua đường hầm. Quay lại danh sách PC và vào game như bình thường. Mỗi lần quay lại app, đường hầm được mở lại.",
-        @"path_direct": @"Đường đi: trực tiếp (%@), %@ ms",
-        @"path_relay": @"Đường đi: qua máy chuyển tiếp (DERP %@), %@ ms",
-        @"path_unknown": @"Đường đi: chưa rõ (%@)",
-        @"logs": @"Nhật ký",
-        @"build": @"Tailscale %@ · có mã gửi log: %@",
-        @"error": @"Lỗi: %@",
-        @"pair_blocked": @"Không ghép máy qua đường hầm. Hãy ghép ở nhà, cùng Wi-Fi với PC.",
+        @"key_expired": @"hết hạn đăng nhập, hãy đăng nhập lại trên PC",
+        @"path_direct": @"Kết nối: trực tiếp, %@ ms",
+        @"path_relay": @"Kết nối: qua máy chuyển tiếp của Tailscale (có thể chậm hơn), %@ ms",
+        @"about_ts": @"Tailscale là dịch vụ riêng của Tailscale Inc., có tài khoản, điều khoản và chính sách quyền riêng tư riêng. 9D Remote không liên kết với Tailscale Inc. và không bao giờ thấy mật khẩu Tailscale của bạn.\n\nKhi bật, máy này nằm trong tài khoản Tailscale của bạn với tên \"%@\". Hình, tiếng của game và phím bạn bấm chỉ đi giữa PC của bạn và máy này, được Tailscale mã hóa.",
+        @"get_ts": @"Tải Tailscale cho PC",
+        @"ts_terms": @"Điều khoản của Tailscale",
+        @"ts_privacy": @"Chính sách quyền riêng tư của Tailscale",
+        @"advanced": @"Nâng cao",
+        @"base_port": @"Cổng của PC (Sunshine):",
+        @"bad_port": @"Không dùng được cổng này",
+        @"logs": @"Nhật ký kỹ thuật",
+        @"logs_note": @"Chỉ nằm trong bộ nhớ của máy này, không gửi đi đâu.",
+        @"build": @"Bản Tailscale trong app: %@",
+        @"pair_blocked": @"PC này phải được ghép ở nhà, cùng Wi-Fi với PC. Không ghép được từ bên ngoài.",
+        @"err_not_found": @"PC này không còn trong tài khoản Tailscale của bạn.",
+        @"err_timeout": @"Tailscale không trả lời. Hãy kiểm tra mạng.",
+        @"err_login": @"Hãy đăng nhập lại Tailscale.",
+        @"err_ports": @"Một app khác trên máy này đang dùng các cổng cần thiết. Hãy đóng app đó rồi thử lại.",
+        @"err_open": @"Hãy thử lại.",
+        @"err_storage": @"Không lưu được dữ liệu trên máy này. Hãy kiểm tra dung lượng trống.",
     };
 }
+
+@interface NineDLink ()
++ (NSString *)startNodeOnQueue;
++ (void)handleWillEnterForeground;
++ (void)openProxyOnQueue;
++ (void)openProxyStepOnQueue:(NSUInteger)generation attempt:(int)attempt misses:(int)misses;
++ (void)closeProxyOnQueue:(BOOL)reopening;
++ (void)startPathMonitorOnQueue;
++ (void)stopPathMonitorOnQueue;
+@end
 
 @implementation NineDLink
 
@@ -205,117 +237,51 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
     return localized[key] ?: english[key] ?: key;
 }
 
-// ---- proxy state for the hooks ----
+// ---- settings ----
 
-+ (BOOL)isProxyRunning {
-    os_unfair_lock_lock(&sLock);
-    BOOL running = sProxyRunning;
-    os_unfair_lock_unlock(&sLock);
-    return running;
++ (BOOL)isEnabled {
+    // Off when it was never set
+    return [[NSUserDefaults standardUserDefaults] boolForKey:NineDLinkEnabledKey];
 }
 
-+ (NSString *)proxyPeerIp {
-    os_unfair_lock_lock(&sLock);
-    NSString *peer = sProxyRunning ? sProxyPeer : nil;
-    os_unfair_lock_unlock(&sLock);
-    return peer;
++ (NSString *)chosenPcId {
+    NSString *pcId = [[NSUserDefaults standardUserDefaults] stringForKey:NineDLinkPcIdKey];
+    return pcId.length > 0 ? pcId : nil;
 }
 
-+ (unsigned short)proxyBasePort {
-    os_unfair_lock_lock(&sLock);
-    unsigned short port = sProxyRunning ? sProxyPort : 0;
-    os_unfair_lock_unlock(&sLock);
-    return port;
++ (NSString *)chosenPcName {
+    NSString *name = [[NSUserDefaults standardUserDefaults] stringForKey:NineDLinkPcNameKey];
+    return name.length > 0 ? name : nil;
 }
 
-+ (NSString *)lastProxyError {
-    os_unfair_lock_lock(&sLock);
-    NSString *error = sProxyError;
-    os_unfair_lock_unlock(&sLock);
-    return error;
++ (unsigned short)basePort {
+    NSInteger port = [[NSUserDefaults standardUserDefaults] integerForKey:NineDLinkPortKey];
+    return [self isValidBasePort:port] ? (unsigned short)port : NineDLinkDefaultBasePort;
 }
 
-+ (NSString *)tunnelAddress {
-    unsigned short port = [self proxyBasePort];
-    if (port == 0) {
-        return nil;
-    }
-    return [Utils addressAndPortToAddressPortString:NineDLinkListenIP port:port];
++ (BOOL)isValidBasePort:(NSInteger)port {
+    // HTTPS is port - 5 and RTSP port + 21: all must stay in range, and iOS does not let
+    // an app listen below 1024
+    return port - 5 >= 1024 && port + 21 <= 65535;
 }
 
-+ (BOOL)isTunnelAddress:(NSString *)addressPort {
-    if (addressPort.length == 0 || ![self isProxyRunning]) {
-        return NO;
-    }
-    return [[Utils addressPortStringToAddress:addressPort] isEqualToString:NineDLinkListenIP];
-}
-
-+ (BOOL)isLoopbackAddress:(NSString *)addressPort {
-    if (addressPort.length == 0) {
-        return NO;
-    }
-    return [[Utils addressPortStringToAddress:addressPort] hasPrefix:@"127."];
-}
-
-// ---- setup ----
-
-+ (void)setupOnce {
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        // iOS suspends the app's sockets in the background (listening sockets may even be
-        // reclaimed) and the stream always ends there: rebind the node and reopen the
-        // proxy when the app comes back
-        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillEnterForegroundNotification
-                                                          object:nil
-                                                           queue:nil
-                                                      usingBlock:^(NSNotification *note) {
-            [NineDLink handleWillEnterForeground];
-        }];
-    });
-}
-
-// Application Support/ninelink: created with file protection "until first unlock" (the
-// default class, written out so it stays that way) and excluded from iCloud / iTunes
-// backups, so the node key is never copied to another device (design 5.2). Queue only.
-+ (NSString *)prepareStateDir:(NSString **)error {
-    NSFileManager *fm = [NSFileManager defaultManager];
-    NSURL *base = [[fm URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask] firstObject];
-    if (base == nil) {
-        *error = @"no Application Support directory";
-        return nil;
-    }
-    NSURL *dir = [base URLByAppendingPathComponent:@"ninelink" isDirectory:YES];
-    NSError *err = nil;
-    if (![fm createDirectoryAtURL:dir
-      withIntermediateDirectories:YES
-                       attributes:@{NSFileProtectionKey: NSFileProtectionCompleteUntilFirstUserAuthentication}
-                            error:&err]) {
-        *error = NineDLinkErrorText(err);
-        return nil;
-    }
-    // Set on every start: restoring a backup or moving the app may drop it. It covers
-    // the directory's contents (tailscaled.state).
-    if (![dir setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:&err]) {
-        *error = NineDLinkErrorText(err);
-        return nil;
-    }
-    return dir.path;
-}
-
-// "9d-remote-p0-<model>-<4 random chars>": no game account in it; the suffix tells
-// old / new devices apart in the Tailscale admin console
+// No game account in the name; the suffix tells the player's devices apart in the
+// Tailscale admin console
 + (NSString *)hostname {
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    NSString *suffix = [defaults stringForKey:NineDLinkHostSuffixKey];
-    if (suffix.length != 4) {
-        static const char alphabet[] = "abcdefghijkmnpqrstuvwxyz23456789";
-        char buf[5];
-        for (int i = 0; i < 4; i++) {
-            buf[i] = alphabet[arc4random_uniform((uint32_t)(sizeof(alphabet) - 1))];
+    NSString *suffix = nil;
+    @synchronized (self) {
+        suffix = [defaults stringForKey:NineDLinkHostSuffixKey];
+        if (suffix.length != 4) {
+            static const char alphabet[] = "abcdefghijkmnpqrstuvwxyz23456789";
+            char buf[5];
+            for (int i = 0; i < 4; i++) {
+                buf[i] = alphabet[arc4random_uniform((uint32_t)(sizeof(alphabet) - 1))];
+            }
+            buf[4] = 0;
+            suffix = [NSString stringWithUTF8String:buf];
+            [defaults setObject:suffix forKey:NineDLinkHostSuffixKey];
         }
-        buf[4] = 0;
-        suffix = [NSString stringWithUTF8String:buf];
-        [defaults setObject:suffix forKey:NineDLinkHostSuffixKey];
     }
 
     // Hardware model ("iPhone15,2" -> "iphone15-2"); the simulator reports its own model
@@ -348,19 +314,129 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
     if (clean.length == 0) {
         [clean setString:@"ios"];
     }
-    return [NSString stringWithFormat:@"9d-remote-p0-%@-%@", clean, suffix];
+    return [NSString stringWithFormat:@"9d-remote-%@-%@", clean, suffix];
 }
 
-// ---- node control ----
+// ---- proxy state for the hooks ----
 
-+ (void)startWithResult:(NineDLinkResult)result {
-    [self setupOnce];
++ (BOOL)isProxyRunning {
+    os_unfair_lock_lock(&sLock);
+    BOOL running = sProxyRunning;
+    os_unfair_lock_unlock(&sLock);
+    return running;
+}
+
++ (BOOL)isProxyOpening {
+    os_unfair_lock_lock(&sLock);
+    BOOL opening = sProxyOpening;
+    os_unfair_lock_unlock(&sLock);
+    return opening;
+}
+
++ (NSString *)lastProxyError {
+    os_unfair_lock_lock(&sLock);
+    NSString *error = sProxyError;
+    os_unfair_lock_unlock(&sLock);
+    return error;
+}
+
++ (NSString *)tunnelAddress {
+    os_unfair_lock_lock(&sLock);
+    unsigned short port = sProxyRunning ? sProxyPort : 0;
+    os_unfair_lock_unlock(&sLock);
+    if (port == 0) {
+        return nil;
+    }
+    return [Utils addressAndPortToAddressPortString:NineDLinkListenIP port:port];
+}
+
++ (BOOL)isTunnelAddress:(NSString *)addressPort {
+    if (addressPort.length == 0 || ![self isProxyRunning]) {
+        return NO;
+    }
+    return [[Utils addressPortStringToAddress:addressPort] isEqualToString:NineDLinkListenIP];
+}
+
++ (BOOL)isLoopbackAddress:(NSString *)addressPort {
+    if (addressPort.length == 0) {
+        return NO;
+    }
+    return [[Utils addressPortStringToAddress:addressPort] hasPrefix:@"127."];
+}
+
+// ---- state directory ----
+
++ (NSURL *)stateDirURL {
+    NSURL *base = [[[NSFileManager defaultManager] URLsForDirectory:NSApplicationSupportDirectory
+                                                          inDomains:NSUserDomainMask] firstObject];
+    return [base URLByAppendingPathComponent:@"ninelink" isDirectory:YES];
+}
+
++ (BOOL)hasLocalData {
+    NSString *path = [self stateDirURL].path;
+    return path != nil && [[NSFileManager defaultManager] fileExistsAtPath:path];
+}
+
+// Application Support/ninelink: created with file protection "until first unlock" (the
+// default class, written out so it stays that way) and excluded from iCloud / iTunes
+// backups, so the node key is never copied to another device. Queue only. nil on failure.
++ (NSString *)prepareStateDir {
+    NSURL *dir = [self stateDirURL];
+    if (dir == nil) {
+        return nil;
+    }
+    NSError *err = nil;
+    if (![[NSFileManager defaultManager] createDirectoryAtURL:dir
+                                  withIntermediateDirectories:YES
+                                                   attributes:@{NSFileProtectionKey: NSFileProtectionCompleteUntilFirstUserAuthentication}
+                                                        error:&err]) {
+        Log(LOG_W, @"9D away: no state directory: %@", err.localizedDescription);
+        return nil;
+    }
+    // Set on every start: restoring a backup or moving the app may drop it. It covers
+    // the directory's contents (tailscaled.state).
+    if (![dir setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:&err]) {
+        Log(LOG_W, @"9D away: state directory not excluded from backups: %@", err.localizedDescription);
+        return nil;
+    }
+    return dir.path;
+}
+
+// ---- control ----
+
++ (void)resumeIfEnabled {
+    if (![self isEnabled]) {
+        return;
+    }
+    Log(LOG_I, @"9D away: on, starting");
+    [self turnOnWithResult:nil];
+}
+
++ (void)turnOnWithResult:(NineDLinkResult)result {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        // iOS suspends the app's sockets in the background (listening sockets may even be
+        // reclaimed) and the stream always ends there: rebind the node and reopen the
+        // proxy when the app comes back
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillEnterForegroundNotification
+                                                          object:nil
+                                                           queue:nil
+                                                      usingBlock:^(NSNotification *note) {
+            [NineDLink handleWillEnterForeground];
+        }];
+    });
+    [[NSUserDefaults standardUserDefaults] setBool:YES forKey:NineDLinkEnabledKey];
+    if ([self chosenPcId] != nil) {
+        // Discovery waits a little for the proxy from now on instead of showing "offline"
+        NineDLinkSetProxyState(NO, YES, nil, 0, nil);
+    }
     dispatch_async(NineDLinkQueue(), ^{
         NSString *error = [NineDLink startNodeOnQueue];
         if (error == nil) {
             sNodeWanted = YES;
             [NineDLink startPathMonitorOnQueue];
         }
+        [NineDLink openProxyOnQueue]; // only clears the state when the node did not start
         NineDLinkPost(result, error);
     });
 }
@@ -368,92 +444,222 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
 // Queue only. Start is a no-op while the node is initializing or started; after
 // StartFailed it closes the failed node and starts a new one (Go side).
 + (NSString *)startNodeOnQueue {
-    NSString *error = nil;
-    NSString *dir = [self prepareStateDir:&error];
+    NSString *dir = [self prepareStateDir];
     if (dir == nil) {
-        return error;
+        return [self text:@"err_storage"];
     }
     NSError *err = nil;
     if (!NinelinkStart(dir, [self hostname], &err)) {
-        return NineDLinkErrorText(err);
+        Log(LOG_W, @"9D away: start failed: %@", err.localizedDescription);
+        return [self text:@"st_failed"];
     }
     return nil;
 }
 
-+ (void)stopWithResult:(NineDLinkResult)result {
+// Queue only: proxy closed, node stopped, network monitor off
++ (void)stopNodeOnQueue {
+    [self closeProxyOnQueue:NO];
+    NinelinkStop();
+    sNodeWanted = NO;
+    [self stopPathMonitorOnQueue];
+}
+
++ (void)turnOffWithResult:(NineDLinkResult)result {
+    [[NSUserDefaults standardUserDefaults] setBool:NO forKey:NineDLinkEnabledKey];
     dispatch_async(NineDLinkQueue(), ^{
-        [NineDLink clearProxyOnQueue];
-        NinelinkStop();
-        sNodeWanted = NO;
-        [NineDLink stopPathMonitorOnQueue];
+        [NineDLink stopNodeOnQueue];
         NineDLinkPost(result, nil);
     });
 }
 
 + (void)logoutWithResult:(NineDLinkResult)result {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setBool:NO forKey:NineDLinkEnabledKey];
+    [defaults removeObjectForKey:NineDLinkPcIdKey];
+    [defaults removeObjectForKey:NineDLinkPcNameKey];
     dispatch_async(NineDLinkQueue(), ^{
-        NSString *error = nil;
-        [NineDLink clearProxyOnQueue];
-        NSError *err = nil;
-        if (!NinelinkLogout(&err)) {
-            error = NineDLinkErrorText(err);
-            NinelinkStop();
+        NSURL *dir = [NineDLink stateDirURL];
+        NSFileManager *fm = [NSFileManager defaultManager];
+        BOOL hadState = dir.path != nil && [fm fileExistsAtPath:dir.path];
+        [NineDLink closeProxyOnQueue:NO];
+        BOOL told = NO;
+        if (![NinelinkState() isEqualToString:@"NotStarted"]) {
+            NSError *err = nil;
+            told = NinelinkLogout(&err);
+            if (!told) {
+                Log(LOG_W, @"9D away: logout was not confirmed");
+            }
         }
-        sNodeWanted = NO;
-        [NineDLink stopPathMonitorOnQueue];
-        NineDLinkPost(result, error);
+        [NineDLink stopNodeOnQueue];
+        // Also covers a node that did not run in this launch (Go only knows the directory
+        // of the last start)
+        NSError *err = nil;
+        if (hadState && [fm fileExistsAtPath:dir.path] && ![fm removeItemAtURL:dir error:&err]) {
+            Log(LOG_W, @"9D away: state directory not deleted: %@", err.localizedDescription);
+            NineDLinkPost(result, [NineDLink text:@"err_storage"]);
+            return;
+        }
+        NineDLinkPost(result, told || !hadState ? nil : [NineDLink text:@"logout_local"]);
     });
 }
 
-+ (void)startProxyToPeer:(NSString *)peerIp basePort:(unsigned short)basePort result:(NineDLinkResult)result {
-    NSString *peer = [peerIp copy];
++ (void)choosePcWithId:(NSString *)pcId name:(NSString *)name {
+    if (pcId.length == 0) {
+        return;
+    }
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setObject:pcId forKey:NineDLinkPcIdKey];
+    [defaults setObject:(name.length > 0 ? name : @"PC") forKey:NineDLinkPcNameKey];
     dispatch_async(NineDLinkQueue(), ^{
-        [NineDLink clearProxyOnQueue];
+        [NineDLink openProxyOnQueue];
+    });
+}
+
++ (void)setBasePort:(unsigned short)port {
+    [[NSUserDefaults standardUserDefaults] setInteger:port forKey:NineDLinkPortKey];
+    dispatch_async(NineDLinkQueue(), ^{
+        [NineDLink openProxyOnQueue];
+    });
+}
+
+// ---- proxy ----
+
+// Queue only. reopening: the hooks see "being opened" during the close too (it can take a
+// moment) instead of "closed".
++ (void)closeProxyOnQueue:(BOOL)reopening {
+    sProxyGeneration++;
+    sLastFailure = 0;
+    NineDLinkSetProxyState(NO, reopening, nil, 0, nil);
+    NinelinkStopProxy();
+}
+
+// Queue only. (Re)opens the proxy to the chosen PC, waiting for the node if needed.
++ (void)openProxyOnQueue {
+    BOOL open = sNodeWanted && [self chosenPcId] != nil;
+    [self closeProxyOnQueue:open];
+    if (!open) {
+        return;
+    }
+    [self openProxyStepOnQueue:sProxyGeneration attempt:0 misses:0];
+}
+
+// Queue only. The chosen PC's Tailscale IPv4 now, looked up by its stable node id among the
+// devices of the player's tailnet; nil when it is not there.
++ (NSString *)chosenPcAddressOnQueue {
+    NSString *pcId = [self chosenPcId];
+    NSData *data = [NinelinkPeers() dataUsingEncoding:NSUTF8StringEncoding];
+    NSArray *peers = data != nil ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    if (pcId == nil || ![peers isKindOfClass:[NSArray class]]) {
+        return nil;
+    }
+    for (NSDictionary *peer in peers) {
+        if (![peer isKindOfClass:[NSDictionary class]] || ![pcId isEqual:peer[@"id"]]) {
+            continue;
+        }
+        NSArray *ips = peer[@"ips"];
+        if (![ips isKindOfClass:[NSArray class]]) {
+            return nil;
+        }
+        for (NSString *ip in ips) {
+            if ([ip isKindOfClass:[NSString class]] && [Utils isTailscaleAddress:ip]) {
+                return ip;
+            }
+        }
+        return nil;
+    }
+    return nil;
+}
+
+// Queue only. One try; reschedules itself once a second until the proxy is open, something
+// newer replaced it (generation) or the tries are used up.
++ (void)openProxyStepOnQueue:(NSUInteger)generation attempt:(int)attempt misses:(int)misses {
+    if (generation != sProxyGeneration || !sNodeWanted) {
+        return;
+    }
+    NSString *error = nil;
+    NSString *state = NinelinkState();
+    if ([state isEqualToString:@"Running"]) {
+        misses++;
+        NSString *address = [self chosenPcAddressOnQueue];
+        unsigned short port = [self basePort];
         NSError *err = nil;
-        NSString *error = nil;
-        if (NinelinkStartProxy(NineDLinkListenIP, peer, (long)basePort, &err)) {
-            sWantedPeer = peer;
-            sWantedPort = basePort;
-            NineDLinkSetProxyState(YES, peer, basePort, nil);
-            Log(LOG_I, @"NineLink: tunnel open on %@ (base port %u)", NineDLinkListenIP, basePort);
+        if (address == nil) {
+            error = [self text:@"err_not_found"];
+        }
+        else if (NinelinkStartProxy(NineDLinkListenIP, address, (long)port, &err)) {
+            sLastFailure = 0;
+            NineDLinkSetProxyState(YES, NO, address, port, nil);
+            Log(LOG_I, @"9D away: connection to the PC open (base port %u)", (unsigned int)port);
+            return;
         }
         else {
-            error = NineDLinkErrorText(err);
+            NSString *detail = err.localizedDescription ?: @"";
+            Log(LOG_W, @"9D away: connection not open: %@", detail);
+            error = [self text:([detail containsString:@"listen "] ? @"err_ports" : @"err_open")];
         }
-        NineDLinkPost(result, error);
+    }
+    else if ([state isEqualToString:@"NeedsLogin"] || [state isEqualToString:@"NeedsMachineAuth"]) {
+        error = [self text:@"err_login"];
+    }
+    else {
+        error = [self text:@"err_timeout"];
+        if (attempt % 5 == 4 && ([state isEqualToString:@"NotStarted"] || [state isEqualToString:@"StartFailed"])) {
+            [self startNodeOnQueue];
+        }
+    }
+
+    if (attempt + 1 >= NINED_LINK_OPEN_RETRIES || misses >= NINED_LINK_OPEN_MISSES) {
+        sLastFailure = [NSProcessInfo processInfo].systemUptime;
+        NineDLinkSetProxyState(NO, NO, nil, 0, error);
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)NSEC_PER_SEC), NineDLinkQueue(), ^{
+        [NineDLink openProxyStepOnQueue:generation attempt:attempt + 1 misses:misses];
     });
 }
 
-+ (void)stopProxyWithResult:(NineDLinkResult)result {
-    dispatch_async(NineDLinkQueue(), ^{
-        [NineDLink clearProxyOnQueue];
-        NineDLinkPost(result, nil);
-    });
-}
-
-// Queue only
-+ (void)clearProxyOnQueue {
-    sProxyGeneration++;
-    sWantedPeer = nil;
-    sWantedPort = 0;
-    NineDLinkSetProxyState(NO, nil, 0, nil);
-    NinelinkStopProxy();
+// Queue only. Opens the proxy again when it should be open but is not (it failed a while
+// ago, or one of its sockets died). Called by the screen's poll and on network changes.
++ (void)healProxyOnQueue:(BOOL)now {
+    if (!sNodeWanted || [self chosenPcId] == nil || [self isProxyOpening]) {
+        return;
+    }
+    if ([self isProxyRunning]) {
+        if (NinelinkProxyAlive()) {
+            return;
+        }
+    }
+    else if (!now && sLastFailure > 0 &&
+             [NSProcessInfo processInfo].systemUptime - sLastFailure < NINED_LINK_RETRY_AFTER) {
+        return;
+    }
+    [self openProxyOnQueue];
 }
 
 // ---- return to the foreground ----
 
 + (void)handleWillEnterForeground {
+    if (![self isEnabled]) {
+        return;
+    }
+    if ([self chosenPcId] != nil) {
+        // At once, not after the queue: a PC tapped right now waits for the new proxy
+        // (MainFrameViewController hostClicked) instead of using the old dead one
+        NineDLinkSetProxyState(NO, YES, nil, 0, nil);
+    }
     dispatch_async(NineDLinkQueue(), ^{
-        if (!sNodeWanted) {
+        NSString *state = NinelinkState();
+        if (![NineDLink isEnabled]) {
+            // Turned off meanwhile: the block queued by turnOff / logout does the rest
+            NineDLinkSetProxyState(NO, NO, nil, 0, nil);
             return;
         }
-        NSString *state = NinelinkState();
-        if ([state isEqualToString:@"NotStarted"] || [state isEqualToString:@"StartFailed"]) {
+        if (!sNodeWanted || [state isEqualToString:@"NotStarted"] || [state isEqualToString:@"StartFailed"]) {
             // The node is gone or failed (e.g. no network when it last started): start it
             // again on the same state directory (the login is kept there)
-            NSString *error = [NineDLink startNodeOnQueue];
-            if (error != nil) {
-                Log(LOG_W, @"NineLink: node restart after foreground failed");
+            if ([NineDLink startNodeOnQueue] == nil) {
+                sNodeWanted = YES;
+                [NineDLink startPathMonitorOnQueue];
             }
         }
         else {
@@ -462,53 +668,11 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
             // ForceRebind always rebinds magicsock's sockets, re-STUNs and finds the paths again.
             NinelinkForceRebind();
         }
-        if (sWantedPeer != nil) {
-            // The stream always ended when the app went to the background (see
-            // StreamFrameViewController applicationDidEnterBackground), so reopening the
-            // proxy cuts nothing in use. Hooks stop using it until it is open again.
-            BOOL wasAlive = NinelinkProxyAlive();
-            Log(LOG_I, @"NineLink: back in the foreground, tunnel %@; reopening it", wasAlive ? @"looked alive" : @"was broken");
-            NineDLinkSetProxyState(NO, nil, 0, nil);
-            sProxyGeneration++;
-            [NineDLink reopenProxyOnQueue:sProxyGeneration attempt:0];
-        }
+        // The stream always ended when the app went to the background (see
+        // StreamFrameViewController applicationDidEnterBackground), so reopening the
+        // proxy cuts nothing in use. Its listening sockets may be dead without saying so.
+        [NineDLink openProxyOnQueue];
     });
-}
-
-// Queue only. Waits (rescheduling itself) until the node is Running, then reopens the
-// proxy the tester had opened.
-+ (void)reopenProxyOnQueue:(NSUInteger)generation attempt:(int)attempt {
-    if (generation != sProxyGeneration || sWantedPeer == nil || !sNodeWanted) {
-        return; // the proxy was changed or closed meanwhile
-    }
-    NSString *state = NinelinkState();
-    if (![state isEqualToString:@"Running"]) {
-        if (attempt + 1 < NINED_LINK_PROXY_RETRIES) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)NSEC_PER_SEC), NineDLinkQueue(), ^{
-                [NineDLink reopenProxyOnQueue:generation attempt:attempt + 1];
-            });
-        }
-        else {
-            NineDLinkSetProxyState(NO, nil, 0, [NSString stringWithFormat:@"node %@", state]);
-        }
-        return;
-    }
-    NSError *err = nil;
-    BOOL ok = NinelinkRestartProxies(&err);
-    if (!ok) {
-        // Nothing left to restart (the node was started again, which closed its
-        // proxies) or the old one could not be reopened: open it from scratch
-        err = nil;
-        ok = NinelinkStartProxy(NineDLinkListenIP, sWantedPeer, (long)sWantedPort, &err);
-    }
-    if (ok) {
-        NineDLinkSetProxyState(YES, sWantedPeer, sWantedPort, nil);
-        Log(LOG_I, @"NineLink: tunnel reopened");
-    }
-    else {
-        NineDLinkSetProxyState(NO, nil, 0, NineDLinkErrorText(err));
-        Log(LOG_W, @"NineLink: tunnel could not be reopened");
-    }
 }
 
 // ---- network changes (NWPathMonitor, like the Tailscale iOS app) ----
@@ -523,6 +687,9 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
     nw_path_monitor_set_queue(monitor, NineDLinkQueue());
     sFirstPathUpdate = YES;
     nw_path_monitor_set_update_handler(monitor, ^(nw_path_t path) {
+        if (sPathMonitor == nil) {
+            return; // cancelled, this update was still queued
+        }
         __block NSString *name = nil;
         if (nw_path_get_status(path) == nw_path_status_satisfied) {
             nw_path_enumerate_interfaces(path, ^bool(nw_interface_t iface) {
@@ -552,11 +719,12 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NINED_LINK_NET_DEBOUNCE_NS), NineDLinkQueue(), ^{
             if (generation == sNetGeneration && sNodeWanted) {
                 NinelinkRebind();
+                [NineDLink healProxyOnQueue:YES];
             }
         });
     });
-    nw_path_monitor_start(monitor);
     sPathMonitor = monitor;
+    nw_path_monitor_start(monitor);
 }
 
 + (void)stopPathMonitorOnQueue {
@@ -573,11 +741,14 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
 + (void)fetchStatus:(void (^)(NineDLinkStatus *))reply {
     dispatch_async(NineDLinkQueue(), ^{
         NineDLinkStatus *status = [[NineDLinkStatus alloc] init];
-        status.state = NinelinkState();
+        status.state = NinelinkState() ?: @"Unknown";
         BOOL running = [status.state isEqualToString:@"Running"];
-        status.authURL = [status.state isEqualToString:@"NeedsLogin"] ? NinelinkAuthURL() : @"";
-        status.selfJson = running ? NinelinkSelf() : @"{}";
-        status.peersJson = running ? NinelinkPeers() : @"[]";
+        status.authURL = ([status.state isEqualToString:@"NeedsLogin"] ? NinelinkAuthURL() : nil) ?: @"";
+        status.selfJson = (running ? NinelinkSelf() : nil) ?: @"{}";
+        status.peersJson = (running ? NinelinkPeers() : nil) ?: @"[]";
+        if (running) {
+            [NineDLink healProxyOnQueue:NO];
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             reply(status);
         });
@@ -586,7 +757,9 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
 
 + (void)fetchPathInfo:(void (^)(NSString *))reply {
     dispatch_async(NineDLinkQueue(), ^{
-        NSString *peer = [NineDLink proxyPeerIp];
+        os_unfair_lock_lock(&sLock);
+        NSString *peer = sProxyRunning ? sProxyPeer : nil;
+        os_unfair_lock_unlock(&sLock);
         NSString *json = peer != nil ? NinelinkPathInfo(peer) : nil; // blocks up to ~3 s
         dispatch_async(dispatch_get_main_queue(), ^{
             reply(json);
@@ -596,7 +769,8 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
 
 + (void)fetchLogs:(void (^)(NSString *))reply {
     dispatch_async(NineDLinkQueue(), ^{
-        NSString *logs = NinelinkLogs();
+        // "ninelink" is only the name of the Go module
+        NSString *logs = [NinelinkLogs() stringByReplacingOccurrencesOfString:@"ninelink" withString:@"9d-remote"];
         dispatch_async(dispatch_get_main_queue(), ^{
             reply(logs ?: @"");
         });

@@ -14,7 +14,7 @@
 # kept, and only when a job fails; the team ID and the certificate owner's name are
 # replaced in the TestFlight logs (console and file).
 #
-# NineLink P0 (branch p0-ninelink only): both jobs first build ninelink/build/Ninelink.xcframework
+# "Play away from home" (embedded Tailscale): both jobs first build ninelink/build/Ninelink.xcframework
 # (Go + gomobile bind, script ninelink/build-xcframework.sh); the iOS target links it.
 #
 # tvOS: never shipped, so there is no tvOS build job. Every job here builds or archives
@@ -68,9 +68,9 @@ jobs:
         continue-on-error: true
         run: xcodebuild -downloadPlatform iOS
 
-      # 9D Remote P0 (branch p0-ninelink): the embedded Tailscale node (Go module ninelink/)
+      # "Play away from home": the embedded Tailscale node (Go module ninelink/)
       # as a static Ninelink.xcframework linked by the iOS target. Not in git: built here.
-      - name: Set up Go (NineLink)
+      - name: Set up Go (embedded Tailscale)
         uses: actions/setup-go@v6
         with:
           go-version: '1.27.5'
@@ -78,6 +78,13 @@ jobs:
 
       - name: Build Ninelink.xcframework (gomobile bind)
         run: bash ninelink/build-xcframework.sh
+
+      # The licence notices shown in the app (Settings > About > Open source licences) must
+      # match the modules really linked. To fix: python3 ninelink/gen-licenses.py
+      - name: Check the open source licence notices
+        run: |
+          OUT=$(python3 ninelink/gen-licenses.py --check 2>&1) || { echo "::error title=Licence notices::$(printf '%s' "$OUT" | tail -n 20 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')"; exit 1; }
+          echo "$OUT"
 
       - name: Build Debug for the simulator
         run: |
@@ -89,12 +96,14 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             clean build 2>&1 | tee "$RUNNER_TEMP/logs/build-ios-simulator.log"
 
-      # NineLink P0: the build must really contain the P0 code (NINELINK_P0 defined for the
-      # iOS target) and the Go library (Ninelink.xcframework linked), else this fails.
-      - name: Check that NineLink is in the app
+      # The build must really contain "Play away from home" (NINED_LINK defined for the iOS
+      # target), the Go library (Ninelink.xcframework linked) and the licence notices, else
+      # this fails. The export compliance key must stay out of Info.plist: the owner answers
+      # that question in App Store Connect for each build.
+      - name: Check that "Play away from home" is in the app
         run: |
           APP=$(find "$HOME/Library/Developer/Xcode/DerivedData" -type d -name 'Moonlight.app' -path '*Debug-iphonesimulator*' 2>/dev/null | head -n 1 || true)
-          [ -n "$APP" ] || { echo "::error title=NineLink check::Moonlight.app not found"; exit 1; }
+          [ -n "$APP" ] || { echo "::error title=App check::Moonlight.app not found"; exit 1; }
           SYMS=$(for B in "$APP"/Moonlight "$APP"/*.dylib; do if [ -f "$B" ]; then nm "$B" 2>/dev/null || true; fi; done)
           MISSING=""
           for S in '_NinelinkStart' '_NinelinkStartProxy' '_OBJC_CLASS_$_NineDLink' '_OBJC_CLASS_$_NineDLinkViewController'; do
@@ -102,13 +111,27 @@ jobs:
             printf '%s\n' "$SYMS" | awk -v s="$S" '$NF == s && $(NF-1) ~ /^[TtSsDd]$/ { f = 1 } END { exit !f }' || MISSING="$MISSING $S"
           done
           if [ -n "$MISSING" ]; then
-            echo "::error title=NineLink check::missing from the app binary:$MISSING (NINELINK_P0 not defined or Ninelink.xcframework not linked)"
+            echo "::error title=App check::missing from the app binary:$MISSING (NINED_LINK not defined or Ninelink.xcframework not linked)"
             exit 1
           fi
-          echo "::notice title=NineLink check::P0 code and Go library are in the app ($(printf '%s\n' "$SYMS" | grep -cE ' T _Ninelink[A-Z]') exported Ninelink functions)"
-          # Compiler / linker warnings about the P0 code or the Go library (info only)
-          WARN=$(grep -E "warning:" "$RUNNER_TEMP/logs/build-ios-simulator.log" 2>/dev/null | grep -iE "NineDLink|Ninelink|DiscoveryWorker\.m|Connection\.m|MainFrameViewController\.m" | sed -E 's#^/Users/runner/work/[^/]+/[^/]+/##' | awk '!seen[$0]++' | head -n 30 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g' || true)
-          [ -z "$WARN" ] || echo "::warning title=NineLink build warnings::$WARN"
+          echo "::notice title=App check::Play away from home and the Go library are in the app ($(printf '%s\n' "$SYMS" | grep -cE ' T _Ninelink[A-Z]') exported Ninelink functions)"
+          BAD=""
+          [ -s "$APP/NineDThirdPartyLicenses.txt" ] || BAD="$BAD NineDThirdPartyLicenses.txt is missing;"
+          grep -q 'tailscale.com v' "$APP/NineDThirdPartyLicenses.txt" 2>/dev/null || BAD="$BAD no Tailscale notice in the licences;"
+          if /usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$APP/Info.plist" > /dev/null 2>&1; then
+            BAD="$BAD ITSAppUsesNonExemptEncryption is set in Info.plist;"
+          fi
+          for B in "$APP"/Moonlight "$APP"/*.dylib; do
+            [ -f "$B" ] || continue
+            if strings -a "$B" 2>/dev/null | grep -qE 'NineLink P0|remote-p0-'; then BAD="$BAD test build texts in $(basename "$B");"; fi
+          done
+          [ -z "$BAD" ] || { echo "::error title=App check::$BAD"; exit 1; }
+          VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist" 2>/dev/null || echo '?')
+          BID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist" 2>/dev/null || echo '?')
+          echo "::notice title=App::version $VER, bundle id $BID, licence notices $(wc -c < "$APP/NineDThirdPartyLicenses.txt" | tr -d ' ') bytes, no export compliance key"
+          # Compiler / linker warnings about our code or the Go library (info only)
+          WARN=$(grep -E "warning:" "$RUNNER_TEMP/logs/build-ios-simulator.log" 2>/dev/null | grep -iE "NineD|Ninelink|AppDelegate\.m|SettingsViewController\.m|DiscoveryWorker\.m|Connection\.m|MainFrameViewController\.m" | sed -E 's#^/Users/runner/work/[^/]+/[^/]+/##' | awk '!seen[$0]++' | head -n 30 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g' || true)
+          [ -z "$WARN" ] || echo "::warning title=Build warnings::$WARN"
 
       # Information only (never fails the job): checks that PrivacyInfo.xcprivacy is in the
       # app and lists the "required reason" APIs each binary references (the app binary
@@ -247,9 +270,9 @@ jobs:
         continue-on-error: true
         run: xcodebuild -downloadPlatform iOS
 
-      # 9D Remote P0 (branch p0-ninelink): the embedded Tailscale node (Go module ninelink/)
+      # "Play away from home": the embedded Tailscale node (Go module ninelink/)
       # as a static Ninelink.xcframework linked by the iOS target. Not in git: built here.
-      - name: Set up Go (NineLink)
+      - name: Set up Go (embedded Tailscale)
         uses: actions/setup-go@v6
         with:
           go-version: '1.27.5'

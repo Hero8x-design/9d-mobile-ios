@@ -1,5 +1,5 @@
 #!/bin/bash
-# 9D Remote P0 (NineLink): builds ninelink/build/Ninelink.xcframework with gomobile bind
+# 9D Remote "Play away from home": builds ninelink/build/Ninelink.xcframework with gomobile bind
 # (iOS device arm64 + simulator arm64/x86_64, static framework, linked by the iOS target
 # "Moonlight"; see Moonlight.xcodeproj). Used by .github/workflows/9d-ios.yml on a macOS
 # runner (needs Xcode, Go from go.mod and network for the Go module download).
@@ -24,7 +24,7 @@ LOG="$LOG_DIR/ninelink-gomobile.log"
 fail() {
   local tail
   tail=$(grep -vE '^\s*$' "$LOG" 2>/dev/null | tail -n 40 | sed -E 's#^/Users/runner/work/[^/]+/[^/]+/##' | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
-  echo "::error title=NineLink: $1::$2${tail:+%0A$tail}"
+  echo "::error title=Ninelink: $1::$2${tail:+%0A$tail}"
   exit 1
 }
 
@@ -52,13 +52,13 @@ if [ -z "$MIN_IOS" ]; then
     -configuration Release -sdk iphoneos 2>>"$LOG" | awk -F' = ' '/^ *IPHONEOS_DEPLOYMENT_TARGET = /{print $2; exit}')
 fi
 if ! [[ "$MIN_IOS" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
-  echo "::warning title=NineLink::cannot read IPHONEOS_DEPLOYMENT_TARGET ('$MIN_IOS'), using 13.0"
+  echo "::warning title=Ninelink::cannot read IPHONEOS_DEPLOYMENT_TARGET ('$MIN_IOS'), using 13.0"
   MIN_IOS=13.0
 fi
 if [ "$(printf '%s\n%s\n' "$MIN_IOS" 13.0 | sort -V | head -n 1)" != "13.0" ]; then
   MIN_IOS=13.0
 fi
-echo "NineLink: minimum iOS $MIN_IOS, gomobile $MOBILE_VER" | tee -a "$LOG"
+echo "Ninelink: minimum iOS $MIN_IOS, gomobile $MOBILE_VER" | tee -a "$LOG"
 
 rm -rf "$OUT"
 mkdir -p "$(dirname "$OUT")"

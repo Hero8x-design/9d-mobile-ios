@@ -194,6 +194,7 @@ static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
         @"about_source": @"Source code",
         @"about_privacy": @"Privacy policy",
         @"about_gpl_text": @"GNU GPL v3 licence text",
+        @"about_licenses": @"Open source licences",
         @"about_close": @"Close",
 
         // Connection messages (neutral wording, no third-party product names)
@@ -451,6 +452,7 @@ static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
         @"about_source": @"Mã nguồn",
         @"about_privacy": @"Chính sách quyền riêng tư",
         @"about_gpl_text": @"Toàn văn giấy phép GNU GPL v3",
+        @"about_licenses": @"Giấy phép mã nguồn mở",
         @"about_close": @"Đóng",
 
         // Thông báo kết nối (chữ trung tính, không tên sản phẩm của hãng khác)

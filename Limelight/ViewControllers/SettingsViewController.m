@@ -19,6 +19,10 @@
 #import "NineDKeyDefaults.h"
 #import "NineDMobile.h"
 #import "NineDAboutViewController.h"
+#if TARGET_OS_IOS && defined(NINED_LINK)
+#import "NineDLink.h"
+#import "NineDLinkViewController.h"
+#endif
 #endif
 
 enum {
@@ -42,7 +46,7 @@ enum {
     UISegmentedControl *_nineDAutoStartSelector;
     // Slow / Normal / Fast
     UISegmentedControl *_nineDCameraSpeedSelector;
-    // Opens the About screen (version, GPL v3 notice, source code and privacy links)
+    // Opens the About screen (version, GPL v3 notice, source code, privacy, licences)
     UIButton *_nineDAboutButton;
 #endif
 }
@@ -487,11 +491,24 @@ static const int bitrateTable[] = {
                                                   selected:(NSInteger)[NineDMobile cameraSpeed]];
     // 9D Mobile: no "Show only Cửu Long Tranh Bá" switch: the app only ever shows the 9D game
 
-    [self addNineDAboutButton];
+    CGFloat y = [self nineDLowestSettingY] + 20;
+#if defined(NINED_LINK)
+    // "Play away from home": reachable without any PC
+    UIButton *awayButton = [self addNineDButtonWithTitle:[NineDLink text:@"title"]
+                                              identifier:@"nineDAwayButton"
+                                                  action:@selector(nineDAwayTapped)
+                                                       y:y];
+    y = CGRectGetMaxY(awayButton.frame) + 12;
+#endif
+    // The About button is the last item (see viewDidLayoutSubviews)
+    _nineDAboutButton = [self addNineDButtonWithTitle:NineDText(@"about_title")
+                                           identifier:@"nineDAboutButton"
+                                               action:@selector(nineDAboutTapped)
+                                                    y:y];
 }
 
-// "About" button below the last setting: opens NineDAboutViewController
-- (void) addNineDAboutButton {
+// Bottom of the lowest setting
+- (CGFloat) nineDLowestSettingY {
     UIView *container = self.scrollView != nil ? self.scrollView : self.view;
 
     CGFloat lowestY = 0;
@@ -502,13 +519,18 @@ static const int bitrateTable[] = {
             lowestY = MAX(lowestY, CGRectGetMaxY(view.frame));
         }
     }
+    return lowestY;
+}
 
+// A full-width button at y, below the settings
+- (UIButton *) addNineDButtonWithTitle:(NSString *)title identifier:(NSString *)identifier action:(SEL)action y:(CGFloat)y {
+    UIView *container = self.scrollView != nil ? self.scrollView : self.view;
     UISegmentedControl *styleSource = self.statsOverlaySelector;
     CGFloat x = styleSource != nil ? styleSource.frame.origin.x : 16;
     CGFloat width = styleSource != nil ? styleSource.frame.size.width : 300;
 
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-    [button setTitle:NineDText(@"about_title") forState:UIControlStateNormal];
+    [button setTitle:title forState:UIControlStateNormal];
     button.titleLabel.font = self.bitrateLabel.font != nil ? self.bitrateLabel.font : [UIFont boldSystemFontOfSize:17];
     button.titleLabel.adjustsFontSizeToFitWidth = YES;
     button.titleLabel.minimumScaleFactor = 0.7;
@@ -516,13 +538,19 @@ static const int bitrateTable[] = {
     button.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.15];
     button.layer.cornerRadius = 8;
     button.clipsToBounds = YES;
-    button.accessibilityIdentifier = @"nineDAboutButton";
-    button.frame = CGRectMake(x, lowestY + 20, width, 40);
-    [button addTarget:self action:@selector(nineDAboutTapped) forControlEvents:UIControlEventTouchUpInside];
+    button.accessibilityIdentifier = identifier;
+    button.frame = CGRectMake(x, y, width, 40);
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
 
     [container addSubview:button];
-    _nineDAboutButton = button;
+    return button;
 }
+
+#if defined(NINED_LINK)
+- (void) nineDAwayTapped {
+    [NineDLinkViewController presentFrom:self];
+}
+#endif
 
 - (void) nineDAboutTapped {
     [NineDAboutViewController presentFrom:self];

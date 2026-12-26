@@ -407,6 +407,7 @@ func Self() string {
 }
 
 type peerJSON struct {
+	ID        string   `json:"id"` // stable node ID: survives a new IP address or name
 	HostName  string   `json:"hostName"`
 	DNSName   string   `json:"dnsName"`
 	IPs       []string `json:"ips"`
@@ -420,7 +421,7 @@ type peerJSON struct {
 }
 
 // Peers returns a JSON array of peers in the current netmap:
-// [{hostName, dnsName, ips[], online, os, userID, loginName, sharee,
+// [{id, hostName, dnsName, ips[], online, os, userID, loginName, sharee,
 // expired, keyExpiry}]. Empty array if not running.
 func Peers() string {
 	n := running()
@@ -435,7 +436,7 @@ func Peers() string {
 	for _, k := range st.Peers() {
 		p := st.Peer[k]
 		j := peerJSON{
-			HostName: p.HostName, DNSName: p.DNSName, IPs: ipStrings(p.TailscaleIPs),
+			ID: string(p.ID), HostName: p.HostName, DNSName: p.DNSName, IPs: ipStrings(p.TailscaleIPs),
 			Online: p.Online, OS: p.OS, UserID: int64(p.UserID),
 			Sharee: p.ShareeNode, Expired: p.Expired,
 		}

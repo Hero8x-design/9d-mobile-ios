@@ -2,17 +2,17 @@
 //  NineDLinkViewController.h
 //  Moonlight
 //
-//  9D Remote P0 test screen "NineLink P0" (only with NINELINK_P0): starts the embedded
-//  Tailscale node, shows its state and account, lets the tester log in (Safari view, or
-//  the link / QR code on another device while the state is NeedsLogin), lists the
-//  tailnet's devices and opens the stream tunnel 127.0.0.1 -> PC. The node and the tunnel
-//  keep running after this screen closes (until "Stop node"), so the PC list and the
-//  stream can use them. Mirrors the Android NineLinkP0Activity.
+//  9D Remote screen "Play away from home" (only with NINED_LINK): turns the embedded
+//  Tailscale node on and off, logs in and out of Tailscale (Safari view, or the link / QR
+//  code on another device while a login is needed), lists the PCs of the player's tailnet
+//  and remembers the chosen one. Opens from Settings, the PC list and a PC's long-press
+//  menu; it needs no PC to be paired. The node and the connection keep running after this
+//  screen closes, so the PC list and the stream can use them.
 //
 
 #import <UIKit/UIKit.h>
 
-#if TARGET_OS_IOS && defined(NINELINK_P0)
+#if TARGET_OS_IOS && defined(NINED_LINK)
 
 @interface NineDLinkViewController : UIViewController
 

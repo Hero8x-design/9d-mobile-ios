@@ -13,11 +13,12 @@ Từ bản 1.2.0, tên app hiện trên điện thoại là **9D Remote** (mã n
 
 | Tính năng | Ghi chú |
 |---|---|
-| Tên app "9D Remote" (trước là "9D Mobile"), bundle id `9D.online.mobile`, bản 1.2.0 (build 3) | chỉ app iOS; không phát hành bản tvOS |
+| Tên app "9D Remote" (trước là "9D Mobile"), bundle id `9D.online.mobile`, bản 1.3.0 | chỉ app iOS; không phát hành bản tvOS |
 | Chỉ dùng cho game 9D | xem mục **Khóa chỉ dùng cho 9D** bên dưới |
 | Nút phím 9D trên màn hình | kéo thả, đổi cỡ, ẩn/hiện trong Cài đặt |
 | Ghép bằng mã QR (`ninedm://pair?...` hoặc `9dm://pair?...`) | nút **Quét QR** ở màn danh sách PC (nhận cả 2 kiểu). App Camera chỉ mở được app với `ninedm://` (Apple bắt tên scheme bắt đầu bằng chữ cái). Khi ghép bằng QR/link app xưng tên "9DMobile" (launcher tự trả lời tên này) |
 | Chơi khác mạng (chỉ qua Tailscale) | cài Tailscale trên PC và điện thoại (cùng một tài khoản), quét QR một lần ở nhà. Nếu QR có địa chỉ Tailscale của PC (100.64.x.x–100.127.x.x) thì app lưu nó làm địa chỉ ngoài (external address) của PC; PC đã quen thì quét lại là cập nhật. App vẫn thử địa chỉ LAN trước, sau đó mới tới địa chỉ Tailscale, nên ra ngoài (4G) bật Tailscale là PC vẫn hiện online. Địa chỉ Tailscale đã lưu không bị ExternalIP/STUN ghi đè. PC trả lời qua Tailscale (LocalIP = 100.x) cũng không đè địa chỉ LAN đã lưu, nên về nhà vẫn chơi qua LAN. Không dùng UPnP, IP công khai, STUN hay relay; không đổi Core Data |
+| **Chơi ngoài nhà** (từ 1.3.0) | Tailscale nằm sẵn trong app (module Go `ninelink/`, xem `ninelink/README.md`): điện thoại không cần cài app Tailscale, PC vẫn chạy app Tailscale chính thức. Mặc định **tắt**: chưa bật thì không khởi động node, không gửi gì tới Tailscale. Mở ở Cài đặt, ở thanh trên của danh sách PC, hoặc giữ tay vào PC. Bật, đăng nhập cùng tài khoản, chọn PC; app nhớ PC theo mã node của Tailscale và tự nối lại mỗi lần mở app. LAN luôn được thử trước. Không ghép PC qua đường này. Có nút tắt và đăng xuất (xóa luôn dữ liệu Tailscale trên máy). Tailscale là dịch vụ riêng của Tailscale Inc., không liên kết với 9D Remote |
 | Chạm để click | mặc định chạm đúng chỗ ngón tay (chạm tuyệt đối), tắt tay cầm ảo; đổi lại được trong Cài đặt |
 | Vào thẳng game | mở app từ biểu tượng → tự vào Cửu Long Tranh Bá trên PC quen |
 | Chọn khung game trước mỗi lần mở game | theo `9D-build\tools\launcher\MOBILE-FRAME.md`: **Vừa màn điện thoại** (như cũ: 1080p nếu màn ≥ 1920 điểm ảnh, không thì 720p, 60 FPS, cắt viền cho đầy màn, nút ⛶ bật/tắt) hoặc khung đúng 1024×768 … 1920×1080 (stream đúng cỡ đó, gcmap bit 31, hình hiện trọn, có viền đen, không cắt). Nhớ lựa chọn cuối cho từng PC (dấu ✓). Vào lại game đang chạy thì không hỏi, dùng khung đã mở; không biết khung thì stream 16:9 hiện trọn |
@@ -123,7 +124,7 @@ Không bao giờ commit các file `.p12`, `.p8`, `.mobileprovision` vào repo.
 ### 8. Chạy
 **Actions** → **9D iOS** → **Run workflow**. Ô *Build number* để trống = số lần chạy + 1 (mỗi lần tải lên TestFlight phải lớn hơn lần trước).
 Khoảng 10–30 phút sau bản build hiện trong App Store Connect → **TestFlight**; thêm người thử ở đó.
-Lần đầu Apple có thể hỏi về mã hóa (app đã khai `ITSAppUsesNonExemptEncryption = NO`).
+App **không** khai `ITSAppUsesNonExemptEncryption` nữa (từ 1.3.0 app có thêm WireGuard/TLS của Tailscale): App Store Connect sẽ hỏi về mã hóa cho từng bản build, chủ app tự trả lời.
 
 ### Máy build (runner)
 Mặc định dùng runner `macos-26` của GitHub và tự chọn Xcode 27 nếu có (không có thì bước "Select Xcode 27" báo cảnh báo).
@@ -156,13 +157,20 @@ Since 1.2.0 the app is shown on the phone as **9D Remote** (source, bundle id an
 
 ## What is different from Moonlight
 
-- App name "9D Remote" (was "9D Mobile"), bundle id `9D.online.mobile`, version 1.2.0 (build 3), iOS app only (no tvOS release).
+- App name "9D Remote" (was "9D Mobile"), bundle id `9D.online.mobile`, version 1.3.0, iOS app only (no tvOS release).
 - Works only for the 9D game: see **9D-only lock** below.
 - On-screen 9D keys (move, resize, show/hide in Settings).
 - QR pairing (`ninedm://pair?...` or `9dm://pair?...`): **Scan QR** button on the PC list (both forms). The Camera app
   can open the app only for `ninedm://` (Apple requires a scheme that starts with a letter). With a QR/link PIN the app
   names itself "9DMobile" (the launcher answers that name by itself).
-- Play away from home (Tailscale only): install Tailscale on the PC and the phone (same account) and scan the QR once at
+- **Play away from home** (since 1.3.0): Tailscale is built into the app (Go module `ninelink/`, see `ninelink/README.md`), so
+  the phone needs no Tailscale app; the PC runs the official one. **Off by default**: until it is turned on no node is
+  started and nothing is sent to Tailscale. Open it from Settings, the navigation bar of the PC list or a PC's long-press
+  menu: turn it on, log in with the same account, choose the PC. The app remembers the PC by its Tailscale node id and
+  connects again at every launch. LAN addresses are always tried first and a PC is never paired this way. There is an off
+  switch and a log out that also deletes the Tailscale data on the device. Tailscale is a separate service by
+  Tailscale Inc.; 9D Remote is not affiliated with it.
+- With the official Tailscale app on the phone instead: install Tailscale on the PC and the phone (same account) and scan the QR once at
   home. When the QR code has the PC's Tailscale address (100.64/10), the app stores it as the PC's external address
   (re-scanning a known PC updates it). LAN addresses are still polled first and the Tailscale address after them, so on
   4G with Tailscale on the PC still shows online. A stored Tailscale address is never replaced by ExternalIP or STUN.

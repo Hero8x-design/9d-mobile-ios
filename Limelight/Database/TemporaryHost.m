@@ -86,7 +86,8 @@
 }
 
 - (NSComparisonResult)compareName:(TemporaryHost *)other {
-    return [self.name caseInsensitiveCompare:other.name];
+    // 9D Mobile: caseInsensitiveCompare: raises for nil (name missing in the PC's reply)
+    return [(self.name ?: @"") caseInsensitiveCompare:(other.name ?: @"")];
 }
 
 - (NSUInteger)hash {

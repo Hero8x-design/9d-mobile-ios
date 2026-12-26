@@ -11,6 +11,12 @@
 
 #include "Limelight.h"
 
+#include <signal.h>
+
+#if TARGET_OS_IOS && defined(NINED_LINK)
+#import "NineDLink.h"
+#endif
+
 NSString *const NineDQrLinkNotification = @"NineDQrLinkNotification";
 
 @implementation AppDelegate
@@ -37,6 +43,13 @@ static void liLogMessage(const char* format, ...)
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     LiSetLoggingCallback(liLogMessage);
+    // 9D Mobile: iOS takes sockets away while the app is suspended. Writing to such a socket
+    // must fail with EPIPE (handled by its owner) instead of killing the app with SIGPIPE.
+    signal(SIGPIPE, SIG_IGN);
+#if TARGET_OS_IOS && defined(NINED_LINK)
+    // "Play away from home": does nothing unless the player turned it on
+    [NineDLink resumeIfEnabled];
+#endif
     // Home screen shortcuts are delivered to SceneDelegate under the UIScene lifecycle
     return YES;
 }

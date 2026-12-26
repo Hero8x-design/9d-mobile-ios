@@ -12,7 +12,7 @@
 #import "ServerInfoResponse.h"
 #import "HttpRequest.h"
 #import "DataManager.h"
-#if TARGET_OS_IOS && defined(NINELINK_P0)
+#if TARGET_OS_IOS && defined(NINED_LINK)
 #import "NineDLink.h"
 #endif
 
@@ -81,8 +81,8 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
         }
     }
 
-#if TARGET_OS_IOS && defined(NINELINK_P0)
-    // 9D Remote P0: the NineLink tunnel (127.0.0.1 proxy into the tailnet), polled LAST,
+#if TARGET_OS_IOS && defined(NINED_LINK)
+    // 9D Remote "Play away from home": the 127.0.0.1 proxy into the tailnet, polled LAST,
     // i.e. only after the local, manual, external (Tailscale app) and IPv6 addresses failed,
     // and only for a PC already saved with a uuid: checkResponse then rejects an answer
     // from another PC, so a tunnel opened to another PC is never mistaken for this one.
@@ -118,7 +118,7 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
             ServerInfoResponse* serverInfoResp = [self requestInfoAtAddress:address cert:_host.serverCert];
             receivedResponse = [self checkResponse:serverInfoResp];
             if (receivedResponse) {
-#if TARGET_OS_IOS && defined(NINELINK_P0)
+#if TARGET_OS_IOS && defined(NINED_LINK)
                 NSString *savedLocal = _host.localAddress;
                 NSString *savedExternal = _host.externalAddress;
                 NSString *savedAddress = _host.address;
@@ -126,8 +126,8 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
 #endif
                 _host.activeAddress = address;
                 [serverInfoResp populateHost:_host];
-#if TARGET_OS_IOS && defined(NINELINK_P0)
-                // 9D Remote P0: an answer through the tunnel must never make 127.0.0.1 a
+#if TARGET_OS_IOS && defined(NINED_LINK)
+                // 9D Remote: an answer through the tunnel must never make 127.0.0.1 a
                 // stored address of the PC (populateHost already ignores a 127.x or
                 // 100.64/10 LocalIP; this also covers any other field)
                 if ([NineDLink isLoopbackAddress:address]) {
@@ -143,7 +143,7 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
                     if ([NineDLink isLoopbackAddress:_host.ipv6Address]) {
                         _host.ipv6Address = savedIpv6;
                     }
-                    Log(LOG_D, @"%@ answered through the NineLink tunnel", _host.name);
+                    Log(LOG_D, @"%@ answered through the away-from-home tunnel", _host.name);
                 }
 #endif
 

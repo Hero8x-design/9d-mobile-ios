@@ -2,37 +2,37 @@
 //  NineDLink.h
 //  Moonlight
 //
-//  9D Remote P0 "NineLink" (embedded Tailscale, design MOBILE-TAILSCALE-NHUNG-THIET-KE.md
-//  sections 4-6): owner of the embedded Tailscale node (Go module ninelink/, linked as
-//  Ninelink.xcframework, built by CI with gomobile) and of its loopback stream proxy
-//  127.0.0.1:<Sunshine ports> -> PC on the player's tailnet. Mirrors the Android P0
-//  (NineLinkP0.java).
+//  9D Remote "Play away from home": owner of the embedded Tailscale node (Go module
+//  ninelink/, linked as Ninelink.xcframework, built by CI with gomobile) and of its
+//  loopback stream proxy 127.0.0.1:<Sunshine ports> -> PC on the player's own tailnet.
 //
-//  Only in builds with NINELINK_P0 (branch p0-ninelink, iOS target only). P0 test code:
-//  the node is started and stopped by hand on the NineLink P0 screen
-//  (NineDLinkViewController), there is no idle/lease logic yet.
+//  Only in builds with NINED_LINK (iOS target). Off until the player turns it on
+//  (NineDLinkViewController): before that nothing is started and nothing is sent to
+//  Tailscale. While it is on, the node starts with the app and the proxy to the chosen PC
+//  is opened again after each launch and each return to the foreground. LAN addresses are
+//  always tried before the proxy (DiscoveryWorker), and a PC is never paired through it.
 //
 //  Every Ninelink (Go) call runs on ONE serial dispatch queue (they can block for
 //  seconds); results and replies come back on the main queue. The proxy state used by
 //  the discovery / stream / pairing hooks can be read from any thread.
 //
 //  Nothing here logs the login URL, keys or the account name: the Go side keeps its own
-//  redacted log ring (Logs view).
+//  redacted log ring (in memory only).
 //
 
 #import <Foundation/Foundation.h>
 
-#if TARGET_OS_IOS && defined(NINELINK_P0)
+#if TARGET_OS_IOS && defined(NINED_LINK)
 
 NS_ASSUME_NONNULL_BEGIN
 
-// The proxy listens here; Moonlight streams to this address (one PC at a time in P0,
-// iOS only has 127.0.0.1 for sure)
+// The proxy listens here; Moonlight streams to this address (one PC at a time, iOS only
+// has 127.0.0.1 for sure)
 FOUNDATION_EXPORT NSString *const NineDLinkListenIP;
 // Sunshine's default HTTP port (HTTPS = port - 5, RTSP = port + 21, UDP port + 9..11)
 FOUNDATION_EXPORT const unsigned short NineDLinkDefaultBasePort;
 
-// Called on the main queue; error is nil on success
+// Called on the main queue; error (player-readable) is nil on success
 typedef void (^NineDLinkResult)(NSString *_Nullable error);
 
 // One status snapshot (see NineDLink fetchStatus:)
@@ -49,38 +49,56 @@ typedef void (^NineDLinkResult)(NSString *_Nullable error);
 
 @interface NineDLink : NSObject
 
+// ---- settings (any thread) ----
+
+// The player turned "Play away from home" on (remembered across launches)
++ (BOOL)isEnabled;
+// Tailscale data of an earlier start is on this device
++ (BOOL)hasLocalData;
+// The chosen PC: Tailscale's stable node id (not the IP address, which may change), its
+// name for the screen, and Sunshine's HTTP port
++ (nullable NSString *)chosenPcId;
++ (nullable NSString *)chosenPcName;
++ (unsigned short)basePort;
+// YES when port and the ports derived from it can be used
++ (BOOL)isValidBasePort:(NSInteger)port;
+// "9d-remote-<model>-<4 random characters>": this device's name in the Tailscale account
++ (NSString *)hostname;
+
 // ---- proxy state for the hooks (any thread) ----
 
-// The proxy is open (all its listeners) and was not found broken after the last return
-// to the foreground
+// The proxy is open (all its listeners)
 + (BOOL)isProxyRunning;
-// The PC's Tailscale IPv4 the proxy forwards to, nil when it is not running
-+ (nullable NSString *)proxyPeerIp;
-+ (unsigned short)proxyBasePort;
+// The proxy is being opened (node starting, waiting for the network...)
++ (BOOL)isProxyOpening;
 // "127.0.0.1:<base port>" while the proxy runs, else nil
 + (nullable NSString *)tunnelAddress;
 // YES when addressPort ("a.b.c.d" or "a.b.c.d:port") is the proxy's address while the
-// proxy runs (the stream / pairing / discovery go through the tunnel)
+// proxy runs (the stream / discovery go through it)
 + (BOOL)isTunnelAddress:(nullable NSString *)addressPort;
 // YES for any 127.0.0.0/8 address(:port)
 + (BOOL)isLoopbackAddress:(nullable NSString *)addressPort;
-// Error of the last proxy (re)start after a return to the foreground, or nil
+// Why the proxy could not be opened (player-readable), or nil
 + (nullable NSString *)lastProxyError;
 
-// ---- node control (serial queue, result on the main queue) ----
+// ---- control (main thread, result on the main queue) ----
 
-// Starts the node with its state in Application Support/ninelink (excluded from
-// backups). If it is not logged in, tsnet starts an interactive login by itself.
-+ (void)startWithResult:(nullable NineDLinkResult)result;
-// Stops the proxy and the node; the login stays in the state directory
-+ (void)stopWithResult:(nullable NineDLinkResult)result;
-// Logs out (control removes / expires the node key), stops, deletes the node state files.
-// If the node is not running Go still deletes the local state and returns an error
-// saying control was not told.
+// App launch: starts the node and opens the proxy again if the player left the feature on.
+// Does nothing at all (no Tailscale code runs) when it is off.
++ (void)resumeIfEnabled;
+// Turns the feature on: starts the node with its state in Application Support/ninelink
+// (excluded from backups). If it is not logged in, tsnet asks for a login by itself.
++ (void)turnOnWithResult:(nullable NineDLinkResult)result;
+// Turns it off: closes the proxy and stops the node. The login and the chosen PC are kept.
++ (void)turnOffWithResult:(nullable NineDLinkResult)result;
+// Turns it off, tells Tailscale to log this device out (when the node is running), then
+// deletes the node's local state and forgets the chosen PC. The error says when Tailscale
+// could not be told; the local state is deleted in any case.
 + (void)logoutWithResult:(nullable NineDLinkResult)result;
-// Opens the stream proxy 127.0.0.1:<ports> -> peerIp:<ports> (ports from basePort)
-+ (void)startProxyToPeer:(NSString *)peerIp basePort:(unsigned short)basePort result:(nullable NineDLinkResult)result;
-+ (void)stopProxyWithResult:(nullable NineDLinkResult)result;
+// Remembers this PC and opens the proxy to it
++ (void)choosePcWithId:(NSString *)pcId name:(NSString *)name;
+// Another Sunshine HTTP port; the proxy is opened again on it
++ (void)setBasePort:(unsigned short)port;
 
 // ---- queries (serial queue, reply on the main queue) ----
 
@@ -93,7 +111,7 @@ typedef void (^NineDLinkResult)(NSString *_Nullable error);
 // JSON {tailscaleVersion, logtailCompiledIn, noLogsNoSupport}
 + (void)fetchBuildInfo:(void (^)(NSString *json))reply;
 
-// NineLink P0 text in the device's language (Vietnamese / English, like NineDText)
+// "Play away from home" text in the device's language (Vietnamese / English, like NineDText)
 + (NSString *)text:(NSString *)key;
 
 @end

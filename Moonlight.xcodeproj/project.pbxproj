@@ -41,6 +41,7 @@
 		9D9D0004000000000000B002 /* NineDTypingBar.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0004000000000000A002 /* NineDTypingBar.m */; };
 		9D9D0005000000000000B002 /* NineDAboutViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0005000000000000A002 /* NineDAboutViewController.m */; };
 		9D9D0006000000000000B001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 9D9D0006000000000000A001 /* PrivacyInfo.xcprivacy */; };
+		9D9D0008000000000000B001 /* NineDThirdPartyLicenses.txt in Resources */ = {isa = PBXBuildFile; fileRef = 9D9D0008000000000000A001 /* NineDThirdPartyLicenses.txt */; };
 		9D9D0007000000000000B002 /* NineDLink.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0007000000000000A002 /* NineDLink.m */; };
 		9D9D0007000000000000B004 /* NineDLinkViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0007000000000000A004 /* NineDLinkViewController.m */; };
 		9D9D0007000000000000B005 /* Ninelink.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9D9D0007000000000000A005 /* Ninelink.xcframework */; };
@@ -268,6 +269,7 @@
 		9D9D0007000000000000A002 /* NineDLink.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDLink.m; sourceTree = "<group>"; };
 		9D9D0007000000000000A003 /* NineDLinkViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NineDLinkViewController.h; sourceTree = "<group>"; };
 		9D9D0007000000000000A004 /* NineDLinkViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDLinkViewController.m; sourceTree = "<group>"; };
+		9D9D0008000000000000A001 /* NineDThirdPartyLicenses.txt */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = NineDThirdPartyLicenses.txt; sourceTree = "<group>"; };
 		9D9D0007000000000000A005 /* Ninelink.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = Ninelink.xcframework; path = ninelink/build/Ninelink.xcframework; sourceTree = "<group>"; };
 		9890CF6A203B7EE1006C4B06 /* libxml2.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libxml2.tbd; path = usr/lib/libxml2.tbd; sourceTree = SDKROOT; };
 		A10000202F00000100000001 /* libexpat.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libexpat.a; sourceTree = "<group>"; };
@@ -608,6 +610,7 @@
 				9D9D0007000000000000A002 /* NineDLink.m */,
 				9D9D0007000000000000A003 /* NineDLinkViewController.h */,
 				9D9D0007000000000000A004 /* NineDLinkViewController.m */,
+				9D9D0008000000000000A001 /* NineDThirdPartyLicenses.txt */,
 			);
 			path = NineDMobile;
 			sourceTree = "<group>";
@@ -960,6 +963,7 @@
 				FB290D0919B2C406004C83CF /* Images.xcassets in Resources */,
 				FB89463819F6473800339C8A /* Launch Screen.xib in Resources */,
 				9D9D0006000000000000B001 /* PrivacyInfo.xcprivacy in Resources */,
+				9D9D0008000000000000B001 /* NineDThirdPartyLicenses.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1374,7 +1378,7 @@
 				);
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"$(inherited)",
-					"NINELINK_P0=1",
+					"NINED_LINK=1",
 				);
 				INFOPLIST_FILE = "Limelight/Limelight-Info.plist";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
@@ -1395,7 +1399,7 @@
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/iOS-Sim",
 					"$(PROJECT_DIR)/libs/libexpat/lib/iOS-Sim",
 				);
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-lresolv",
@@ -1439,7 +1443,7 @@
 				);
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"$(inherited)",
-					"NINELINK_P0=1",
+					"NINED_LINK=1",
 				);
 				INFOPLIST_FILE = "Limelight/Limelight-Info.plist";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
@@ -1460,7 +1464,7 @@
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/iOS-Sim",
 					"$(PROJECT_DIR)/libs/libexpat/lib/iOS-Sim",
 				);
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-lresolv",

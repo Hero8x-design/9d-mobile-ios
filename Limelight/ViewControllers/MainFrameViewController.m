@@ -40,7 +40,7 @@
 #import "NineDQrPayload.h"
 #import "NineDQrScannerViewController.h"
 #import "NineDFrame.h"
-#if TARGET_OS_IOS && defined(NINELINK_P0)
+#if TARGET_OS_IOS && defined(NINED_LINK)
 #import "NineDLink.h"
 #import "NineDLinkViewController.h"
 #endif
@@ -95,6 +95,10 @@ static BOOL sNineDAutoChainDone;
 #if TARGET_OS_IOS
     // 9D Mobile: QR pairing
     UIBarButtonItem* _qrButton;
+#if defined(NINED_LINK)
+    // Opens "Play away from home" (NineDLinkViewController)
+    UIBarButtonItem* _awayButton;
+#endif
     BOOL _qrBusy;                   // looking for the PC of a QR code / asking the user
     TemporaryHost* _qrPairHost;     // next hostClicked: on this PC pairs with _qrPin
     NSString* _qrPin;
@@ -327,7 +331,10 @@ static NSMutableSet* hostList;
     // leave the main thread
     TemporaryHost* host = _selectedHost;
     if (host == nil) {
-        [self hideLoadingFrame: nil];
+        // 9D Mobile: also called from a background queue (hostClicked, PairManager)
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self hideLoadingFrame: nil];
+        });
         return;
     }
 
@@ -597,9 +604,17 @@ static NSMutableSet* hostList;
                 return;
             }
             
+#if TARGET_OS_IOS && defined(NINED_LINK)
+            // 9D Remote "Play away from home": after a return to the foreground the tunnel is
+            // opened again, which takes a few seconds. Wait for it (or for discovery to find
+            // the PC on the LAN) instead of reporting a failed connection at once.
+            for (int i = 0; i < 40 && [NineDLink isLoopbackAddress:host.activeAddress] && [NineDLink isProxyOpening]; i++) {
+                usleep(200 * 1000);
+            }
+#endif
             HttpManager* hMan = [[HttpManager alloc] initWithHost:host];
             ServerInfoResponse* serverInfoResp = [[ServerInfoResponse alloc] init];
-            
+
             // Exempt this host from discovery while handling the serverinfo request
             [self->_discMan pauseDiscoveryForHost:host];
             [hMan executeRequestSynchronously:[HttpRequest requestForResponse:serverInfoResp withUrlRequest:[hMan newServerInfoRequest:false]
@@ -641,11 +656,11 @@ static NSMutableSet* hostList;
                 }
                 // Only pair when this was the result of explicit user action
                 else if (view != nil) {
-#if TARGET_OS_IOS && defined(NINELINK_P0)
-                    // 9D Remote P0 (design 6.1): never pair through the NineLink tunnel;
-                    // pair at home on the PC's Wi-Fi
-                    if ([NineDLink isTunnelAddress:host.activeAddress]) {
-                        Log(LOG_I, @"NineLink: refusing to pair %@ through the tunnel", host.name);
+#if TARGET_OS_IOS && defined(NINED_LINK)
+                    // 9D Remote "Play away from home": never pair through the tunnel; pair at
+                    // home on the PC's Wi-Fi
+                    if ([NineDLink isLoopbackAddress:host.activeAddress]) {
+                        Log(LOG_I, @"9D away: refusing to pair %@ through the tunnel", host.name);
                         dispatch_async(dispatch_get_main_queue(), ^{
                             [self hideLoadingFrame:^{
                                 [self showHostSelectionView];
@@ -847,9 +862,9 @@ static NSMutableSet* hostList;
 #endif
     }
 #endif
-#if TARGET_OS_IOS && defined(NINELINK_P0)
-    // 9D Remote P0: the NineLink P0 test screen (embedded Tailscale), for any PC state
-    [longClickAlert addAction:[UIAlertAction actionWithTitle:[NineDLink text:@"menu"] style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+#if TARGET_OS_IOS && defined(NINED_LINK)
+    // 9D Remote: "Play away from home" (embedded Tailscale), for any PC state
+    [longClickAlert addAction:[UIAlertAction actionWithTitle:[NineDLink text:@"title"] style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
         [NineDLinkViewController presentFrom:[self activeViewController]];
     }]];
 #endif
@@ -865,11 +880,20 @@ static NSMutableSet* hostList;
     }]];
     [longClickAlert addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"nd_cancel", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
     
-    // these two lines are required for iPad support of UIAlertSheet
-    longClickAlert.popoverPresentationController.sourceView = view;
-    
-    longClickAlert.popoverPresentationController.sourceRect = CGRectMake(view.bounds.size.width / 2.0, view.bounds.size.height / 2.0, 1.0, 1.0); // center of the view
+    // required for iPad support of UIAlertSheet
+    [self nineDAnchorSheet:longClickAlert toView:view];
     [[self activeViewController] presentViewController:longClickAlert animated:YES completion:nil];
+}
+
+// 9D Mobile: an action sheet is a popover on an iPad and UIKit raises an exception when it has
+// no anchor. The tapped view can be nil or gone (the PC list / app grid was redrawn meanwhile):
+// then the sheet is anchored to the center of the screen.
+- (void) nineDAnchorSheet:(UIAlertController*)sheet toView:(UIView*)view {
+    if (view == nil || view.window == nil) {
+        view = [self activeViewController].view;
+    }
+    sheet.popoverPresentationController.sourceView = view;
+    sheet.popoverPresentationController.sourceRect = CGRectMake(view.bounds.size.width / 2.0, view.bounds.size.height / 2.0, 1.0, 1.0);
 }
 
 - (void) addHostClicked {
@@ -1234,12 +1258,13 @@ static NSMutableSet* hostList;
 
                                                 // If it fails, display an error and stop the current operation
                                                 if (quitResponse.statusCode != 200) {
-                                                    UIAlertController* alert = [UIAlertController alertControllerWithTitle:NINED_TEXT(@"app_quit_failed_title", @"Quitting App Failed")
-                                                                                                message:NINED_TEXT(@"app_quit_failed_msg", @"Failed to quit app. If this app was started by "
-                                                             "another device, you'll need to quit from that device.")
-                                                                                         preferredStyle:UIAlertControllerStyleAlert];
-                                                    [alert addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"nd_ok", @"OK") style:UIAlertActionStyleDefault handler:nil]];
                                                     dispatch_async(dispatch_get_main_queue(), ^{
+                                                        // 9D Mobile: built here, UIKit is main-thread only
+                                                        UIAlertController* alert = [UIAlertController alertControllerWithTitle:NINED_TEXT(@"app_quit_failed_title", @"Quitting App Failed")
+                                                                                                    message:NINED_TEXT(@"app_quit_failed_msg", @"Failed to quit app. If this app was started by "
+                                                                 "another device, you'll need to quit from that device.")
+                                                                                             preferredStyle:UIAlertControllerStyleAlert];
+                                                        [alert addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"nd_ok", @"OK") style:UIAlertActionStyleDefault handler:nil]];
                                                         [self updateAppsForHost:app.host];
                                                         [self hideLoadingFrame: ^{
                                                             [[self activeViewController] presentViewController:alert animated:YES completion:nil];
@@ -1300,10 +1325,8 @@ static NSMutableSet* hostList;
 
     [alertController addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"nd_cancel", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
 
-    // these two lines are required for iPad support of UIAlertSheet
-    alertController.popoverPresentationController.sourceView = view;
-    
-    alertController.popoverPresentationController.sourceRect = CGRectMake(view.bounds.size.width / 2.0, view.bounds.size.height / 2.0, 1.0, 1.0); // center of the view
+    // required for iPad support of UIAlertSheet
+    [self nineDAnchorSheet:alertController toView:view];
     [[self activeViewController] presentViewController:alertController animated:YES completion:nil];
 }
 
@@ -1494,13 +1517,21 @@ static NSMutableSet* hostList;
                                                 target:self
                                                 action:@selector(nineDQrButtonTapped:)];
     _qrButton.accessibilityLabel = NineDText(@"qr_scan_button");
+    NSMutableArray<UIBarButtonItem*>* leftItems = [NSMutableArray array];
     UIBarButtonItem* settingsItem = self.settingsButton;
     if (settingsItem != nil) {
-        self.navigationItem.leftBarButtonItems = @[settingsItem, _qrButton];
+        [leftItems addObject:settingsItem];
     }
-    else {
-        self.navigationItem.leftBarButtonItems = @[_qrButton];
-    }
+    [leftItems addObject:_qrButton];
+#if defined(NINED_LINK)
+    // "Play away from home", also reachable before any PC is paired
+    _awayButton = [[UIBarButtonItem alloc] initWithTitle:[NineDLink text:@"title"]
+                                                   style:UIBarButtonItemStylePlain
+                                                  target:self
+                                                  action:@selector(nineDAwayButtonTapped:)];
+    [leftItems addObject:_awayButton];
+#endif
+    self.navigationItem.leftBarButtonItems = leftItems;
 #endif
 #else
     // The settings button will direct the user into the Settings app on tvOS
@@ -1815,10 +1846,11 @@ static NSMutableSet* hostList;
         for (TemporaryHost* host in hostList) {
             // Pair state may be unknown if we haven't polled it yet, but the app list
             // count will persist from paired PCs
-            if ([host.appList count] > 0) {
+            // 9D Mobile: a PC whose reply had no uuid cannot have a shortcut (nil would raise)
+            if ([host.appList count] > 0 && host.uuid.length > 0) {
                 UIApplicationShortcutItem* shortcut = [[UIApplicationShortcutItem alloc]
                                                        initWithType:@"PC"
-                                                       localizedTitle:host.name
+                                                       localizedTitle:(host.name.length > 0 ? host.name : @"PC")
                                                        localizedSubtitle:nil
                                                        icon:[UIApplicationShortcutIcon iconWithType:UIApplicationShortcutIconTypePlay]
                                                        userInfo:[NSDictionary dictionaryWithObject:host.uuid forKey:@"UUID"]];
@@ -1908,8 +1940,16 @@ static NSMutableSet* hostList;
     }
     
     CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)imageData, NULL);
+    if (source == NULL) {
+        // 9D Mobile: empty or unreadable file (CFRelease(NULL) below would crash)
+        return nil;
+    }
     CGImageRef cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil);
-    
+    if (cgImage == NULL) {
+        CFRelease(source);
+        return nil;
+    }
+
     size_t width = CGImageGetWidth(cgImage);
     size_t height = CGImageGetHeight(cgImage);
     
@@ -1917,12 +1957,17 @@ static NSMutableSet* hostList;
     CGContextRef imageContext =  CGBitmapContextCreate(NULL, width, height, 8, width * 4, colorSpace,
                                                        (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
     CGColorSpaceRelease(colorSpace);
+    if (imageContext == NULL) {
+        CGImageRelease(cgImage);
+        CFRelease(source);
+        return nil;
+    }
 
     CGContextDrawImage(imageContext, CGRectMake(0, 0, width, height), cgImage);
     
     CGImageRef outputImage = CGBitmapContextCreateImage(imageContext);
 
-    boxArt = [UIImage imageWithCGImage:outputImage];
+    boxArt = outputImage != NULL ? [UIImage imageWithCGImage:outputImage] : nil;
     
     CGImageRelease(outputImage);
     CGContextRelease(imageContext);
@@ -1987,6 +2032,10 @@ static NSMutableSet* hostList;
 - (UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath {
     UICollectionViewCell* cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"AppCell" forIndexPath:indexPath];
     
+    if (indexPath.row >= (NSInteger)_sortedAppList.count) {
+        // 9D Mobile: the app list got shorter before the grid was reloaded
+        return cell;
+    }
     TemporaryApp* app = _sortedAppList[indexPath.row];
     UIAppView* appView = [[UIAppView alloc] initWithApp:app cache:_boxArtCache andCallback:self];
     
@@ -2059,6 +2108,9 @@ static NSMutableSet* hostList;
     self.navigationController.navigationBar.topItem.leftBarButtonItem.enabled = NO;
 #if TARGET_OS_IOS
     _qrButton.enabled = NO;
+#if defined(NINED_LINK)
+    _awayButton.enabled = NO;
+#endif
 #endif
 }
 
@@ -2067,6 +2119,9 @@ static NSMutableSet* hostList;
     self.navigationController.navigationBar.topItem.leftBarButtonItem.enabled = YES;
 #if TARGET_OS_IOS
     _qrButton.enabled = YES;
+#if defined(NINED_LINK)
+    _awayButton.enabled = YES;
+#endif
 #endif
 }
 
@@ -2317,6 +2372,13 @@ static NSMutableSet* hostList;
     [alert addAction:[UIAlertAction actionWithTitle:NineDText(@"nd_ok") style:UIAlertActionStyleDefault handler:nil]];
     [[self activeViewController] presentViewController:alert animated:YES completion:nil];
 }
+
+#if defined(NINED_LINK)
+- (void) nineDAwayButtonTapped:(id)sender {
+    [self nineDCancelAutoStart];
+    [NineDLinkViewController presentFrom:[self activeViewController]];
+}
+#endif
 
 - (void) nineDQrButtonTapped:(id)sender {
     if (_qrBusy || _pairAlert != nil || [_loadingFrame isShown]) {
