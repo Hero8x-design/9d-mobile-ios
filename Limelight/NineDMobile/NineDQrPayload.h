@@ -53,6 +53,10 @@ typedef NS_ENUM(NSInteger, NineDQrError) {
 // Tailscale host of the code; nil when the code has none
 - (NSString *)tailscaleAddressForAnsweredHost:(NSString *)answeredHost;
 
+// "ip:port" of the code's private LAN hosts (10/8, 172.16/12, 192.168/16), best first;
+// empty when it has none
+- (NSArray<NSString *> *)lanAddresses;
+
 @end
 
 #endif

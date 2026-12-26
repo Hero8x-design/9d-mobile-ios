@@ -229,6 +229,10 @@ static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
         @"conn_slow": @"Slow connection to PC\nNext time choose a smaller game frame",
         @"conn_poor": @"Poor connection to PC",
         @"host_offline": @"Offline",
+        // Under "Offline" in the menu of a PC
+        @"offline_other_network": @"This device and the PC may be on different networks (a second router in the house counts too). \"Play away from home\" works across networks: turn it on and choose your PC.\n\nOn the same Wi-Fi: check that the PC is on and that Local Network is on for 9D Remote in Settings.",
+        // iOS itself refused the connection (also after a failed QR scan)
+        @"lan_denied": @"iOS does not let 9D Remote reach your PC on the Wi-Fi. Open Settings and turn on Local Network for 9D Remote.",
         @"host_online_paired": @"Online - Paired",
         @"host_online_unpaired": @"Online - Not paired",
         @"host_connecting": @"Connecting",
@@ -487,6 +491,10 @@ static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
         @"conn_slow": @"Kết nối tới PC chậm\nLần sau hãy chọn khung game nhỏ hơn",
         @"conn_poor": @"Kết nối tới PC kém",
         @"host_offline": @"Ngoại tuyến",
+        // Dưới chữ "Ngoại tuyến" trong menu của PC
+        @"offline_other_network": @"Máy này và PC có thể đang ở hai mạng khác nhau (trong nhà có cục phát Wi-Fi thứ hai cũng tính). \"Chơi ngoài nhà\" chơi được khi khác mạng: hãy bật lên và chọn PC của bạn.\n\nNếu đang cùng Wi-Fi: kiểm tra PC đã mở và trong Cài đặt, mục Mạng cục bộ của 9D Remote đang bật.",
+        // Chính iOS chặn kết nối (cũng hiện sau khi quét QR không được)
+        @"lan_denied": @"iOS đang chặn 9D Remote nối tới PC qua Wi-Fi. Hãy mở Cài đặt và bật Mạng cục bộ cho 9D Remote.",
         @"host_online_paired": @"Trực tuyến - Đã ghép",
         @"host_online_unpaired": @"Trực tuyến - Chưa ghép",
         @"host_connecting": @"Đang kết nối",

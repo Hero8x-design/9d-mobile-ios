@@ -21,6 +21,10 @@
 }
 
 static const float POLL_RATE = 2.0f; // Poll every 2 seconds
+#if TARGET_OS_IOS
+// A LAN address that fails faster than this was refused: maybe by iOS itself
+static const NSTimeInterval REFUSED_AT_ONCE = 1.0;
+#endif
 #if TARGET_OS_IOS && defined(NINED_LINK)
 // Longest wait in one pass for the "Play away from home" tunnel that is still being opened
 static const NSTimeInterval TUNNEL_OPEN_WAIT = 10.0;
@@ -76,7 +80,10 @@ static const int TUNNEL_FIRST_TRIES = 3;
             
             NSString *addr2 = [array objectAtIndex:j];
             
-            if ([addr1 isEqualToString:addr2]) {
+            // "ip" is the same as "ip:47989"
+            if ([addr1 isEqualToString:addr2] ||
+                ([Utils addressPortStringToPort:addr1] == [Utils addressPortStringToPort:addr2] &&
+                 [[Utils addressPortStringToAddress:addr1] isEqualToString:[Utils addressPortStringToAddress:addr2]])) {
                 // Remove the last address
                 [array removeObjectAtIndex:j];
                 
@@ -107,6 +114,9 @@ static const int TUNNEL_FIRST_TRIES = 3;
 - (void) discoverHost {
     BOOL receivedResponse = NO;
     NSArray *addresses = [self getHostAddressList];
+#if TARGET_OS_IOS
+    NSString *refusedLanAddress = nil;
+#endif
     
     Log(LOG_D, @"%@ has %d unique addresses", _host.name, [addresses count]);
     
@@ -121,10 +131,19 @@ static const int TUNNEL_FIRST_TRIES = 3;
                 return;
             }
             
+#if TARGET_OS_IOS
+            NSTimeInterval started = [NSProcessInfo processInfo].systemUptime;
+#endif
             receivedResponse = [self tryAddress:address];
             if (receivedResponse) {
                 break;
             }
+#if TARGET_OS_IOS
+            if ([Utils isPrivateLanAddress:address] &&
+                [NSProcessInfo processInfo].systemUptime - started < REFUSED_AT_ONCE) {
+                refusedLanAddress = address;
+            }
+#endif
         }
         
         if (receivedResponse) {
@@ -140,6 +159,13 @@ static const int TUNNEL_FIRST_TRIES = 3;
             return; // not finished, as above
         }
     }
+#endif
+
+#if TARGET_OS_IOS
+    // Offline although nothing timed out on the LAN: the Local Network permission may be off.
+    // The menu of the PC then says so (MainFrameViewController hostLongClicked).
+    _host.nineDLanDenied = !receivedResponse && refusedLanAddress != nil && !self.cancelled &&
+        [Utils isLocalNetworkDeniedForAddress:refusedLanAddress];
 #endif
 
     _host.state = receivedResponse ? StateOnline : StateOffline;
@@ -234,9 +260,25 @@ static const int TUNNEL_FIRST_TRIES = 3;
                                                   httpsPort:0
                                                  serverCert:cert
                                                  useTrueUid:useTrueUid];
+    bool fastFail = true;
+#if TARGET_OS_IOS
+    // 9D Mobile: a LAN address answers fast or not at all, so away from home it must not
+    // hold up the addresses after it
+    hMan.shortFirstRequest = [Utils isPrivateLanAddress:address];
+#if defined(NINED_LINK)
+    if ([NineDLink isLoopbackAddress:address]) {
+        // The tunnel may go through a slow relay, and nothing comes after it
+        fastFail = false;
+    }
+    else if ([NineDLink tunnelAddress] != nil) {
+        // The tunnel is still to come: every earlier address gets the short timeout
+        hMan.shortFirstRequest = YES;
+    }
+#endif
+#endif
     ServerInfoResponse* response = [[ServerInfoResponse alloc] init];
     [hMan executeRequestSynchronously:[HttpRequest requestForResponse:response
-                                                       withUrlRequest:[hMan newServerInfoRequest:true]
+                                                       withUrlRequest:[hMan newServerInfoRequest:fastFail]
                                        fallbackError:401 fallbackRequest:[hMan newHttpServerInfoRequest]]];
     return response;
 }

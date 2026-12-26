@@ -42,13 +42,22 @@ typedef NS_ENUM(NSInteger, NineDLinkPcCheck) {
     NineDLinkPcReady,       // a PC paired with this app answered
 };
 
-// One PC of the account's list (see NineDLink pcsFromPeersJson:)
+// How a PC of the account is known to be a PC paired with this app
+typedef NS_ENUM(NSInteger, NineDLinkPcMatch) {
+    NineDLinkPcMatchNone,
+    NineDLinkPcMatchName,       // same name as a paired PC (upper / lower case ignored)
+    NineDLinkPcMatchAddress,    // its Tailscale address is saved with a paired PC (QR code)
+};
+
+// One PC of the account's list (NineDLinkStatus pcs)
 @interface NineDLinkPc : NSObject
 @property (nonatomic, copy) NSString *pcId;     // Tailscale's stable node id
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic) BOOL windows;             // NO = Tailscale does not know its system yet
 @property (nonatomic) BOOL online;
 @property (nonatomic) BOOL expired;
+@property (nonatomic, copy) NSArray<NSString *> *ips;   // Tailscale addresses, never shown
+@property (nonatomic) NineDLinkPcMatch match;
 @end
 
 // One status snapshot (see NineDLink fetchStatus:)
@@ -58,9 +67,13 @@ typedef NS_ENUM(NSInteger, NineDLinkPcCheck) {
 @property (nonatomic, copy) NSString *state;
 // Login URL, only while the state is NeedsLogin, else "". Never log or store it.
 @property (nonatomic, copy) NSString *authURL;
-// JSON of Ninelink Self() ("{}" when not Running) and Peers() ("[]")
+// JSON of Ninelink Self() ("{}" when not Running)
 @property (nonatomic, copy) NSString *selfJson;
-@property (nonatomic, copy) NSString *peersJson;
+// The PCs of the account that can be chosen (empty when not Running): the ones paired with
+// this app first, then online ones. Only Windows (the game and the 9D launcher run nowhere
+// else; an empty system name is kept, Tailscale may not know it yet), and not devices of
+// people this account only shares something with.
+@property (nonatomic, copy) NSArray<NineDLinkPc *> *pcs;
 @end
 
 @interface NineDLink : NSObject
@@ -78,11 +91,7 @@ typedef NS_ENUM(NSInteger, NineDLinkPcCheck) {
 + (unsigned short)basePort;
 // YES when port and the ports derived from it can be used
 + (BOOL)isValidBasePort:(NSInteger)port;
-// The PCs of a peers list (NineDLinkStatus peersJson) that can be chosen, online ones first:
-// only Windows (the game and the 9D launcher run nowhere else; an empty system name is kept,
-// Tailscale may not know it yet), and not devices of people this account only shares
-// something with
-+ (NSArray<NineDLinkPc *> *)pcsFromPeersJson:(nullable NSString *)peersJson;
+
 // "9d-remote-<model>-<4 random characters>": this device's name in the Tailscale account
 + (NSString *)hostname;
 
@@ -114,7 +123,8 @@ typedef NS_ENUM(NSInteger, NineDLinkPcCheck) {
 // could not be told; the local state is deleted in any case.
 + (void)logoutWithResult:(nullable NineDLinkResult)result;
 // Remembers this PC and opens the proxy to it. Also done by itself while the feature is on, no
-// PC is chosen and the account has exactly one PC (startAutoChooseOnQueue in NineDLink.m)
+// PC is chosen and it is clear which one it is: the account's PC that is paired with this app,
+// or its only PC (startAutoChooseOnQueue in NineDLink.m)
 + (void)choosePcWithId:(NSString *)pcId name:(NSString *)name;
 // Another Sunshine HTTP port; the proxy is opened again on it
 + (void)setBasePort:(unsigned short)port;
@@ -125,8 +135,9 @@ typedef NS_ENUM(NSInteger, NineDLinkPcCheck) {
 // Disco ping of the proxy's PC (up to ~3 s): JSON {direct, endpoint, derpRegion,
 // latencyMs, error}; nil when the proxy is not running
 + (void)fetchPathInfo:(void (^)(NSString *_Nullable json))reply;
-// Asks the PC through the open proxy for its serverinfo (up to ~2 s, background queue)
-+ (void)checkPc:(void (^)(NineDLinkPcCheck result))reply;
+// Asks the PC through the open proxy for its serverinfo (up to ~5 s, background queue). code:
+// the NSURLError code (or HTTP status) of a missing answer, for the support line; else 0
++ (void)checkPc:(void (^)(NineDLinkPcCheck result, NSInteger code))reply;
 // The Go log ring (URLs, keys, long tokens redacted)
 + (void)fetchLogs:(void (^)(NSString *logs))reply;
 // JSON {tailscaleVersion, logtailCompiledIn, noLogsNoSupport}

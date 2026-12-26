@@ -65,6 +65,8 @@ static BOOL sNineDAutoChainDone;
 // What the stream screen learned about the PC's running app (NineDFrame notes)
 - (void) nineDApplyNotedRunningApps;
 - (void) nineDShowRequestedPickerForHost:(TemporaryHost*)host;
+- (UIAlertAction*) nineDOpenSettingsAction;
+- (void) nineDShowQrMessage:(NSString*)message openSettings:(BOOL)openSettings;
 @end
 #endif
 
@@ -750,6 +752,17 @@ static NSMutableSet* hostList;
     switch (host.state) {
         case StateOffline:
             message = NINED_TEXT(@"host_offline", @"Offline");
+#if TARGET_OS_IOS
+            // 9D Mobile: say why, as far as it is known
+            if (host.nineDLanDenied) {
+                message = [NSString stringWithFormat:@"%@\n\n%@", message, NineDText(@"lan_denied")];
+            }
+#if defined(NINED_LINK)
+            else if (![NineDLink isEnabled] || [NineDLink chosenPcId] == nil) {
+                message = [NSString stringWithFormat:@"%@\n\n%@", message, NineDText(@"offline_other_network")];
+            }
+#endif
+#endif
             break;
 
         case StateOnline:
@@ -770,6 +783,11 @@ static NSMutableSet* hostList;
     }
     
     UIAlertController* longClickAlert = [UIAlertController alertControllerWithTitle:host.name message:message preferredStyle:UIAlertControllerStyleActionSheet];
+#if TARGET_OS_IOS
+    if (host.state == StateOffline && host.nineDLanDenied) {
+        [longClickAlert addAction:[self nineDOpenSettingsAction]];
+    }
+#endif
     if (host.state != StateOnline) {
         [longClickAlert addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"host_wake", @"Wake PC") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
             UIAlertController* wolAlert = [UIAlertController alertControllerWithTitle:@"Wake-On-LAN" message:@"" preferredStyle:UIAlertControllerStyleAlert];
@@ -891,6 +909,15 @@ static NSMutableSet* hostList;
     [self nineDAnchorSheet:longClickAlert toView:view];
     [[self activeViewController] presentViewController:longClickAlert animated:YES completion:nil];
 }
+
+#if TARGET_OS_IOS
+// 9D Mobile: this app's page in the Settings app (Local Network, Camera)
+- (UIAlertAction*) nineDOpenSettingsAction {
+    return [UIAlertAction actionWithTitle:NineDText(@"qr_open_settings") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+        [Utils launchUrl:UIApplicationOpenSettingsURLString];
+    }];
+}
+#endif
 
 // 9D Mobile: an action sheet is a popover on an iPad and UIKit raises an exception when it has
 // no anchor. The tapped view can be nil or gone (the PC list / app grid was redrawn meanwhile):
@@ -2373,9 +2400,16 @@ static NSMutableSet* hostList;
 #pragma mark - 9D Mobile QR pairing
 
 - (void) nineDShowQrMessage:(NSString*)message {
+    [self nineDShowQrMessage:message openSettings:NO];
+}
+
+- (void) nineDShowQrMessage:(NSString*)message openSettings:(BOOL)openSettings {
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:NineDText(@"qr_title")
                                                                    message:message
                                                             preferredStyle:UIAlertControllerStyleAlert];
+    if (openSettings) {
+        [alert addAction:[self nineDOpenSettingsAction]];
+    }
     [alert addAction:[UIAlertAction actionWithTitle:NineDText(@"nd_ok") style:UIAlertActionStyleDefault handler:nil]];
     [[self activeViewController] presentViewController:alert animated:YES completion:nil];
 }
@@ -2466,14 +2500,17 @@ static NSMutableSet* hostList;
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
             TemporaryHost* found = nil;
             BOOL isNew = NO;
+            NSArray<NSString*>* lanAddresses = [payload lanAddresses];
             // 9D Mobile: retry for up to ~10 s, 1 s apart. The first LAN request fails while
             // iOS is still showing the Local Network permission prompt.
             NSDate* deadline = [NSDate dateWithTimeIntervalSinceNow:10];
             while (YES) {
                 for (NSString* ip in payload.hosts) {
-                    // The QR code's Tailscale address (if any) is saved with the PC for play away from home
+                    // The QR code's Tailscale address (if any) is saved with the PC for play away
+                    // from home, its LAN address (if another one answered) for play at home
                     found = [self->_discMan nineDFindOrAddHost:[payload addressForHost:ip]
                                               tailscaleAddress:[payload tailscaleAddressForAnsweredHost:ip]
+                                                  lanAddresses:lanAddresses
                                                          isNew:&isNew];
                     if (found != nil) {
                         break;
@@ -2483,6 +2520,16 @@ static NSMutableSet* hostList;
                     break;
                 }
                 [NSThread sleepForTimeInterval:1];
+            }
+            if (found == nil && lanAddresses.count > 0 && [Utils isLocalNetworkDeniedForAddress:lanAddresses[0]]) {
+                Log(LOG_W, @"9D QR: the Local Network permission is off");
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    self->_qrBusy = NO;
+                    [self hideLoadingFrame:^{
+                        [self nineDShowQrMessage:NineDText(@"lan_denied") openSettings:YES];
+                    }];
+                });
+                return;
             }
             dispatch_async(dispatch_get_main_queue(), ^{
                 [self nineDQrFoundPc:found isNew:isNew payload:payload confirmed:confirmed];

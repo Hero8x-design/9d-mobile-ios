@@ -13,6 +13,10 @@
 
 @interface HttpManager : NSObject <NSURLSessionDelegate>
 
+// 9D Mobile: newServerInfoRequest:true first asks for the HTTPS port in a request of its own,
+// with the normal 5 second timeout; YES = with the short one (2 seconds) too
+@property (nonatomic) BOOL shortFirstRequest;
+
 - (id) initWithHost:(TemporaryHost*) host;
 - (id) initWithAddress:(NSString*) hostAddressPortString httpsPort:(unsigned short) httpsPort serverCert:(NSData*) serverCert;
 - (id) initWithAddress:(NSString*) hostAddressPortString

@@ -269,6 +269,17 @@ static NSString *stripControl(NSString *s) {
     return nil;
 }
 
+- (NSArray<NSString *> *)lanAddresses {
+    NSMutableArray<NSString *> *addresses = [NSMutableArray array];
+    for (NSString *host in self.hosts) {
+        if ([Utils isPrivateLanAddress:host]) {
+            // Always with the port, like the local address a serverinfo reply gives
+            [addresses addObject:[Utils addressAndPortToAddressPortString:host port:(unsigned short)self.port]];
+        }
+    }
+    return addresses;
+}
+
 @end
 
 #endif

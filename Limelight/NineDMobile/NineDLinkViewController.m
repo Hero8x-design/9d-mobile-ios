@@ -29,6 +29,10 @@
 
 static const NSTimeInterval NINED_LINK_STATUS_PERIOD = 1.0;
 static const NSTimeInterval NINED_LINK_PATH_PERIOD = 4.0;
+// The first answer through a new connection may take this long (relay, encryption handshake)
+static const NSTimeInterval NINED_LINK_FIRST_ANSWER = 15.0;
+// Connecting to Tailscale longer than this: say that something is wrong
+static const NSTimeInterval NINED_LINK_SLOW_START = 20.0;
 static const CGFloat NINED_LINK_MAX_WIDTH = 600;
 static const CGFloat NINED_LINK_MARGIN = 20;
 static const CGFloat NINED_LINK_BUTTON_HEIGHT = 44;
@@ -58,6 +62,10 @@ static BOOL NineDBool(id value) {
     return [value respondsToSelector:@selector(boolValue)] && [value boolValue];
 }
 
+static NSTimeInterval NineDUptime(void) {
+    return [NSProcessInfo processInfo].systemUptime;
+}
+
 @interface NineDLinkViewController () <UIAdaptivePresentationControllerDelegate>
 @end
 
@@ -72,7 +80,9 @@ static BOOL NineDBool(id value) {
     BOOL _loggedInLayout;            // the PC list is on top (see arrangeForLogin:)
 
     UISwitch *_switch;
+    UIStackView *_statusBox;
     UILabel *_statusLabel;
+    UILabel *_detailLabel;           // small line for support while it is not ready
     UILabel *_loginTitle;
     UIButton *_loginButton;
     UIStackView *_authBox;
@@ -95,6 +105,7 @@ static BOOL NineDBool(id value) {
     NSArray<NineDLinkPc *> *_pcs;    // index = button tag
     NSString *_pcsKey;               // what the list was last drawn from
     NSString *_state;                // last polled state, "" = not known yet
+    NSTimeInterval _startingSince;   // uptime, 0 = not connecting to Tailscale now
     NSString *_authUrl;              // current login URL ("" when none)
     NSString *_qrForUrl;
     BOOL _openLoginWhenReady;        // the login button was pressed before there was a URL
@@ -108,7 +119,12 @@ static BOOL NineDBool(id value) {
     BOOL _checkKnown;
     NineDLinkPcCheck _check;
     int _checkMisses;                // unanswered checks in a row
+    NSInteger _checkCode;            // error code of the last unanswered check, else 0
+    NSTimeInterval _checkSince;      // uptime when _checkKey was new
     BOOL _checkInFlight;
+    BOOL _pathKnown;                 // the last ping of the PC, for the same connection
+    BOOL _pathDirect;
+    double _pathMs;                  // < 0 = no answer
     __weak SFSafariViewController *_safari;
 }
 
@@ -224,6 +240,7 @@ static BOOL NineDBool(id value) {
 
 - (void)appDidBecomeActive {
     _appInactive = NO;
+    _startingSince = 0;
     [self updateAuthVisibility];
     [self pollStatus];
 }
@@ -338,6 +355,7 @@ static BOOL NineDBool(id value) {
     }
     if (![NineDLink isProxyRunning]) {
         _pathLabel.hidden = YES;
+        _pathKnown = NO;
         return;
     }
     _pathInFlight = YES;
@@ -352,22 +370,30 @@ static BOOL NineDBool(id value) {
     }];
 }
 
-// Asks the PC itself. One unanswered request does not count (the first one through a new
-// connection may time out).
+- (void)forgetCheck:(NSString *)newKey {
+    _checkKey = newKey;
+    _checkKnown = NO;
+    _checkMisses = 0;
+    _checkCode = 0;
+    _checkSince = NineDUptime();
+    _pathKnown = NO;
+}
+
+// Asks the PC itself. One unanswered request does not count, and no timeout during the first
+// seconds of a new connection (see NINED_LINK_FIRST_ANSWER), unless it is another PC of the
+// list that is paired: then the player should hear that soon.
 - (void)pollCheck {
     NSString *address = [NineDLink tunnelAddress];
     NSString *key = address != nil ? [NSString stringWithFormat:@"%@ %@", [NineDLink chosenPcId], address] : nil;
     if (key == nil || ![key isEqualToString:_checkKey]) {
-        _checkKey = key;
-        _checkKnown = NO;
-        _checkMisses = 0;
+        [self forgetCheck:key];
     }
     if (key == nil || _checkInFlight) {
         return;
     }
     _checkInFlight = YES;
     __weak NineDLinkViewController *weakSelf = self;
-    [NineDLink checkPc:^(NineDLinkPcCheck result) {
+    [NineDLink checkPc:^(NineDLinkPcCheck result, NSInteger code) {
         NineDLinkViewController *strongSelf = weakSelf;
         if (strongSelf == nil) {
             return;
@@ -376,10 +402,17 @@ static BOOL NineDBool(id value) {
         if (![key isEqualToString:strongSelf->_checkKey]) {
             return; // another PC was chosen meanwhile
         }
-        if (result == NineDLinkPcNoAnswer && ++strongSelf->_checkMisses < 2) {
-            return;
+        strongSelf->_checkCode = code;
+        if (result == NineDLinkPcNoAnswer) {
+            strongSelf->_checkMisses++;
+            BOOL early = !strongSelf->_checkKnown && code == NSURLErrorTimedOut &&
+                NineDUptime() - strongSelf->_checkSince < NINED_LINK_FIRST_ANSWER && [strongSelf otherPairedPc] == nil;
+            if (strongSelf->_checkMisses < 2 || early) {
+                [strongSelf refreshUi]; // the support line
+                return;
+            }
         }
-        if (result != NineDLinkPcNoAnswer) {
+        else {
             strongSelf->_checkMisses = 0;
         }
         strongSelf->_check = result;
@@ -400,6 +433,12 @@ static BOOL NineDBool(id value) {
 
 - (void)showStatus:(NineDLinkStatus *)status {
     _state = status.state ?: @"";
+    if (![self isOn] || [@[@"Running", @"NeedsLogin", @"NeedsMachineAuth", @"StartFailed"] containsObject:_state]) {
+        _startingSince = 0;
+    }
+    else if (_startingSince == 0) {
+        _startingSince = NineDUptime();
+    }
 
     // Login link: only while a login is needed, cleared as soon as the state moves on
     [self showAuthUrl:[self isOn] ? (status.authURL ?: @"") : @""];
@@ -411,7 +450,7 @@ static BOOL NineDBool(id value) {
     _accountLabel.text = account;
     _accountLabel.hidden = account.length == 0;
 
-    [self showPeers:status.peersJson ?: @"[]"];
+    [self showPcs:status.pcs ?: @[]];
     if (!_checkKnown) {
         [self pollCheck]; // the first answer soon, later ones with the path
     }
@@ -445,6 +484,9 @@ static BOOL NineDBool(id value) {
     BOOL ready = NO;
     _statusLabel.text = [self statusTextReady:&ready];
     _statusLabel.textColor = ready ? [UIColor systemGreenColor] : [UIColor labelColor];
+    NSString *detail = ready ? nil : [self detailText];
+    _detailLabel.text = detail;
+    _detailLabel.hidden = detail.length == 0;
 
     // The login step is visible while this is off (so it can be found without a PC or an
     // account) and while a login is needed, not while a stored login is being resumed
@@ -527,8 +569,87 @@ static BOOL NineDBool(id value) {
 
 // Again after every move: a stack view may forget the spacing of a view taken out
 - (void)setSectionSpacing {
-    for (UIView *v in @[_introBox, _statusLabel, _pcBox, _logoutButton]) {
+    for (UIView *v in @[_introBox, _statusBox, _pcBox, _logoutButton]) {
         [_stack setCustomSpacing:20 afterView:v];
+    }
+}
+
+- (NineDLinkPc *)chosenPc {
+    NSString *chosen = [NineDLink chosenPcId];
+    for (NineDLinkPc *pc in _pcs) {
+        if ([pc.pcId isEqualToString:chosen]) {
+            return pc;
+        }
+    }
+    return nil;
+}
+
+// The PC to tap instead: one that is paired with this app, when the chosen one is not known
+// as such. nil when nothing is wrong with the choice as far as the list tells.
+- (NineDLinkPc *)otherPairedPc {
+    if ([NineDLink chosenPcId] == nil || [self chosenPc].match != NineDLinkPcMatchNone) {
+        return nil;
+    }
+    NineDLinkPc *first = _pcs.firstObject; // paired and online ones come first
+    return first.match != NineDLinkPcMatchNone ? first : nil;
+}
+
+// What is known while it is not ready, in one line a player can send as a screenshot: no
+// account, name, address or link in it
+- (NSString *)detailText {
+    if (![self isOn] || _busy || _state.length == 0) {
+        return nil;
+    }
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    [parts addObject:[NSString stringWithFormat:NLText(@"dt_node"), _state]];
+    if ([_state isEqualToString:@"Running"]) {
+        [self addPcDetailsTo:parts];
+    }
+    return [NSString stringWithFormat:NLText(@"dt_line"), [parts componentsJoinedByString:@" · "]];
+}
+
+- (void)addPcDetailsTo:(NSMutableArray<NSString *> *)parts {
+    if ([NineDLink chosenPcId] == nil) {
+        NSUInteger paired = 0;
+        for (NineDLinkPc *pc in _pcs) {
+            paired += pc.match != NineDLinkPcMatchNone ? 1 : 0;
+        }
+        [parts addObject:[NSString stringWithFormat:NLText(@"dt_no_pc"), @(_pcs.count).stringValue, @(paired).stringValue]];
+        return;
+    }
+    NineDLinkPc *chosen = [self chosenPc];
+    if (chosen == nil) {
+        [parts addObject:NLText(@"dt_pc_gone")];
+    }
+    else {
+        [parts addObject:NLText(chosen.match != NineDLinkPcMatchNone ? @"dt_paired" : @"dt_not_paired")];
+        [parts addObject:NLText(chosen.online ? @"dt_pc_online" : @"dt_pc_offline")];
+    }
+
+    if (![NineDLink isProxyRunning]) {
+        BOOL opening = [NineDLink isProxyOpening];
+        NSString *error = opening ? nil : [NineDLink lastProxyError];
+        NSString *link = NLText(opening ? @"dt_link_opening" : @"dt_link_closed");
+        [parts addObject:error.length > 0 ? [NSString stringWithFormat:@"%@: %@", link, error] : link];
+        return;
+    }
+    [parts addObject:NLText(@"dt_link_open")];
+    if (_checkKnown && _check == NineDLinkPcReady) {
+        [parts addObject:NLText(@"dt_ready")];
+    }
+    else if (_checkKnown && _check == NineDLinkPcNotPaired) {
+        [parts addObject:NLText(@"dt_answers_unpaired")];
+    }
+    else if (_checkKnown || _checkMisses > 0) {
+        [parts addObject:[NSString stringWithFormat:NLText(@"dt_no_answer"), @(_checkCode).stringValue]];
+    }
+    else {
+        [parts addObject:NLText(@"dt_wait")];
+    }
+    if (_pathKnown) {
+        NSString *ms = [NSString stringWithFormat:@"%.0f", _pathMs];
+        [parts addObject:_pathMs < 0 ? NLText(@"dt_no_path") :
+            [NSString stringWithFormat:NLText(_pathDirect ? @"dt_direct" : @"dt_relay"), ms]];
     }
 }
 
@@ -550,37 +671,45 @@ static BOOL NineDBool(id value) {
         return NLText(@"st_failed");
     }
     if (![_state isEqualToString:@"Running"]) {
-        return NLText(@"st_starting");
+        BOOL slow = _startingSince > 0 && NineDUptime() - _startingSince > NINED_LINK_SLOW_START;
+        return NLText(slow ? @"st_starting_slow" : @"st_starting");
     }
-    NSString *chosen = [NineDLink chosenPcId];
-    if (chosen == nil) {
+    if ([NineDLink chosenPcId] == nil) {
         return NLText(@"st_choose");
     }
+
     NSString *name = [NineDLink chosenPcName] ?: @"PC";
-    for (NineDLinkPc *pc in _pcs) {
-        if ([pc.pcId isEqualToString:chosen] && !pc.online) {
-            return [NSString stringWithFormat:NLText(@"st_pc_offline"), name];
-        }
+    BOOL answered = [NineDLink isProxyRunning] && _checkKnown;
+    if (answered && _check == NineDLinkPcReady) {
+        // The PC's own answer counts more than the online mark of the list, which may be late
+        *ready = YES;
+        return [NSString stringWithFormat:NLText(@"st_pc_ready"), name];
     }
-    if ([NineDLink isProxyRunning]) {
-        if (!_checkKnown) {
-            return [NSString stringWithFormat:NLText(@"st_pc_opening"), name];
-        }
-        *ready = _check == NineDLinkPcReady;
-        NSString *key = @"st_pc_no_answer";
-        if (_check == NineDLinkPcReady) {
-            key = @"st_pc_ready";
-        }
-        else if (_check == NineDLinkPcNotPaired) {
-            key = @"st_pc_not_paired";
-        }
-        return [NSString stringWithFormat:NLText(key), name];
-    }
+
+    NSString *problem = nil;
+    NineDLinkPc *pc = [self chosenPc];
     NSString *error = [NineDLink lastProxyError];
-    if (error.length > 0 && ![NineDLink isProxyOpening]) {
-        return [NSString stringWithFormat:NLText(@"st_pc_error"), name, error];
+    if (pc != nil && !pc.online && !(answered && _check == NineDLinkPcNotPaired)) {
+        problem = [NSString stringWithFormat:NLText(@"st_pc_offline"), name];
     }
-    return [NSString stringWithFormat:NLText(@"st_pc_opening"), name];
+    else if (answered && _check == NineDLinkPcNotPaired) {
+        problem = [NSString stringWithFormat:NLText(@"st_pc_not_paired"), name];
+    }
+    else if (answered) {
+        // The ping reaches Tailscale on the PC, not Sunshine: it tells a missing connection
+        // from missing streaming software
+        BOOL noPath = _checkCode == NSURLErrorTimedOut && _pathKnown && _pathMs < 0;
+        problem = [NSString stringWithFormat:NLText(noPath ? @"st_pc_no_path" : @"st_pc_no_answer"), name];
+    }
+    else if (error.length > 0 && ![NineDLink isProxyRunning] && ![NineDLink isProxyOpening]) {
+        problem = [NSString stringWithFormat:NLText(@"st_pc_error"), name, error];
+    }
+    if (problem == nil) {
+        return [NSString stringWithFormat:NLText(@"st_pc_opening"), name];
+    }
+    // Never switched by itself: the player chose
+    NineDLinkPc *other = [self otherPairedPc];
+    return other != nil ? [NSString stringWithFormat:NLText(@"st_pc_wrong"), name, other.name] : problem;
 }
 
 - (void)showAuthUrl:(NSString *)url {
@@ -620,12 +749,14 @@ static BOOL NineDBool(id value) {
     return s;
 }
 
-- (void)showPeers:(NSString *)peersJson {
-    NSArray<NineDLinkPc *> *pcs = [self isLoggedIn] ? [NineDLink pcsFromPeersJson:peersJson] : @[];
+- (void)showPcs:(NSArray<NineDLinkPc *> *)pcs {
+    if (![self isLoggedIn]) {
+        pcs = @[];
+    }
     NSString *chosen = [NineDLink chosenPcId];
     NSMutableString *key = [NSMutableString stringWithString:chosen ?: @"-"];
     for (NineDLinkPc *pc in pcs) {
-        [key appendFormat:@"\n%@ %@ %d %d", pc.pcId, pc.name, (int)pc.online, (int)pc.expired];
+        [key appendFormat:@"\n%@ %@ %d %d %d", pc.pcId, pc.name, (int)pc.online, (int)pc.expired, (int)pc.match];
     }
     if ([key isEqualToString:_pcsKey]) {
         return; // same list: do not redraw under the player's finger
@@ -640,6 +771,9 @@ static BOOL NineDBool(id value) {
         NineDLinkPc *pc = pcs[i];
         BOOL isChosen = [pc.pcId isEqualToString:chosen];
         NSString *state = NLText(pc.expired ? @"key_expired" : (pc.online ? @"online" : @"offline"));
+        if (pc.match != NineDLinkPcMatchNone) {
+            state = [NSString stringWithFormat:@"%@, %@", NLText(@"pc_paired"), state];
+        }
         NSString *label = [NSString stringWithFormat:@"%@%@\n%@", isChosen ? @"\u2713 " : @"", pc.name, state];
         UIButton *b = [self buttonWithTitle:label action:@selector(peerTapped:)];
         b.tag = (NSInteger)i;
@@ -664,6 +798,9 @@ static BOOL NineDBool(id value) {
     if ([o isKindOfClass:[NSDictionary class]] && [o[@"latencyMs"] respondsToSelector:@selector(doubleValue)]) {
         ms = [o[@"latencyMs"] doubleValue];
     }
+    _pathKnown = json != nil && [NineDLink isProxyRunning];
+    _pathDirect = [o isKindOfClass:[NSDictionary class]] && NineDBool(o[@"direct"]);
+    _pathMs = ms;
     if (ms < 0 || ![NineDLink isProxyRunning]) {
         _pathLabel.hidden = YES; // no answer: the status text says whether the PC is online
         return;
@@ -749,7 +886,7 @@ static BOOL NineDBool(id value) {
     [self showAuthUrl:@""];
     _accountLabel.text = @"";
     _accountLabel.hidden = YES;
-    [self showPeers:@"[]"];
+    [self showPcs:@[]];
 }
 
 - (void)loginTapped {
@@ -808,9 +945,7 @@ static BOOL NineDBool(id value) {
     }
     NineDLinkPc *pc = _pcs[(NSUInteger)sender.tag];
     [NineDLink choosePcWithId:pc.pcId name:pc.name];
-    _checkKey = nil;
-    _checkKnown = NO;
-    _checkMisses = 0;
+    [self forgetCheck:nil];
     _pathLabel.hidden = YES;
     [self pollStatus]; // redraws the check mark
 }
@@ -930,8 +1065,13 @@ static BOOL NineDBool(id value) {
     [row addArrangedSubview:_switch];
     _switchRow = row;
     [stack addArrangedSubview:row];
+    _statusBox = [self columnWithSpacing:4];
     _statusLabel = [self labelWithText:@"" size:16 color:normal];
-    [stack addArrangedSubview:_statusLabel];
+    [_statusBox addArrangedSubview:_statusLabel];
+    _detailLabel = [self labelWithText:@"" size:12 color:dim];
+    _detailLabel.hidden = YES;
+    [_statusBox addArrangedSubview:_detailLabel];
+    [stack addArrangedSubview:_statusBox];
 
     // Step 2: login
     _loginTitle = [self titleWithText:NLText(@"step_login")];

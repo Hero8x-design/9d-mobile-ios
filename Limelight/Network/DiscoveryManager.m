@@ -207,7 +207,10 @@
 
 // 9D Mobile: QR pairing. Blocking (call off the main thread). The address is a LAN IPv4
 // literal checked by NineDQrPayload, so the App Store LAN rule is already met.
-- (TemporaryHost*) nineDFindOrAddHost:(NSString*)hostAddress tailscaleAddress:(NSString*)tailscaleAddress isNew:(BOOL*)isNew {
+- (TemporaryHost*) nineDFindOrAddHost:(NSString*)hostAddress
+                     tailscaleAddress:(NSString*)tailscaleAddress
+                         lanAddresses:(NSArray<NSString*>*)lanAddresses
+                                isNew:(BOOL*)isNew {
     if (isNew != NULL) {
         *isNew = NO;
     }
@@ -234,21 +237,43 @@
 
     TemporaryHost* existingHost = [self getHostInDiscovery:host.uuid];
     NSString* oldExternalAddress = existingHost.externalAddress;
+    NSString* oldLocalAddress = existingHost.localAddress;
 
+    // The PC answered on its Tailscale (or a 169.254.x) address: its reply names only that one,
+    // so without this the PC would have no LAN address and could not be found at home once
+    // Tailscale is off. The code lists the PC's LAN addresses as they are now: keep the saved
+    // one if it is among them, else take the first. Another machine at that address is never
+    // mistaken for this PC (discovery compares the uuid), and the first real answer on the LAN
+    // replaces it (ServerInfoResponse populateHost).
+    if (lanAddresses.count > 0 && ![Utils isPrivateLanAddress:hostAddress]) {
+        NSString* lanAddress = lanAddresses.firstObject;
+        NSString* oldIp = oldLocalAddress != nil ? [Utils addressPortStringToAddress:oldLocalAddress] : nil;
+        for (NSString* candidate in lanAddresses) {
+            if (oldIp != nil && [[Utils addressPortStringToAddress:candidate] isEqualToString:oldIp]) {
+                lanAddress = candidate;
+                break;
+            }
+        }
+        host.localAddress = lanAddress;
+    }
+
+    DataManager* dataManager = [[DataManager alloc] init];
     if ([self addHostToDiscovery:host]) {
         if (isNew != NULL) {
             *isNew = YES;
         }
+        // At once, with all its addresses: its discovery worker saves it only after another answer
+        [dataManager updateHost:host];
         return host;
     }
 
     // Known PC: addHostToDiscovery updated its address, keep its stored pair state
     existingHost = [self getHostInDiscovery:host.uuid];
-    if (existingHost != nil && [Utils isTailscaleAddress:host.externalAddress] &&
-        ![host.externalAddress isEqualToString:oldExternalAddress]) {
-        // Save the new Tailscale address now: it is needed when the phone is next away from
-        // home, and the PC's discovery worker may not get a LAN answer to save it before that
-        DataManager* dataManager = [[DataManager alloc] init];
+    BOOL newExternal = [Utils isTailscaleAddress:host.externalAddress] && ![host.externalAddress isEqualToString:oldExternalAddress];
+    BOOL newLocal = host.localAddress != nil && ![host.localAddress isEqualToString:oldLocalAddress];
+    if (existingHost != nil && (newExternal || newLocal)) {
+        // Save the new address now: it is needed when the phone is next away from home (or
+        // back there), and the PC's discovery worker may not get an answer to save it before
         [dataManager updateHost:existingHost];
     }
     return existingHost;

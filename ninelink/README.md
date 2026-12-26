@@ -79,15 +79,36 @@ Behaviour of the app:
 - On: `start` at every launch; the proxy to the chosen PC (stable node `id` from
   `peers()`, resolved to its current IPv4) is opened again at launch, on every
   return to the foreground and after network changes.
-- No PC chosen yet, but logged in: when the account has exactly one Windows PC and the
-  device list has not changed for 5 seconds, that PC is chosen like with a tap (launch,
-  return to the foreground, network change or screen open). A choice of the player is
-  never replaced; with two or more candidates the player chooses. Closing the screen
-  without a PC asks first.
+- The account's Windows PCs are compared with the PCs paired in the app: same Tailscale
+  address as one saved from the QR code, else same name. Matches are marked and listed
+  first.
+- No PC chosen yet, but logged in: once the device list has not changed for 5 seconds the
+  one PC with a paired address is chosen like with a tap, else the one with a paired name,
+  else the account's only Windows PC (launch, return to the foreground, network change or
+  screen open). A choice of the player is never replaced; if several fit, or none of
+  several matches, the player chooses. Closing the screen without a PC asks first.
+- A chosen PC that does not answer or is not paired while another one matches: the status
+  names the one to tap, nothing is switched.
 - LAN first: the proxy address is polled last, only for a PC already saved with
   its uuid. Never used for pairing. While the proxy is being opened (launch, return
   to the foreground) discovery waits up to 10 s for it before calling the PC offline.
-- "Ready" is shown only after a PC paired with this app answered through the proxy.
+  The first request to a LAN address may take 2 s (while the proxy is open: to every
+  address before it), requests through the proxy 5 s.
+- "Ready" is shown only after a PC paired with this app answered through the proxy. A
+  first timeout is not reported before 15 s. A failed ping (`pathInfo`) tells "no
+  connection to the PC" from "Sunshine does not answer". While not ready a small line
+  under the status shows node state, choice, PC online, proxy, answer (with the
+  NSURLError code: -1001 timeout, -1004 / -1005 refused or closed) and direct / relay
+  with ms, without account, names or addresses.
+- LAN address of a PC: Sunshine reports only the address a request arrived on, so an
+  answer over Tailscale or the proxy never tells one. It comes from an answer on the LAN
+  or from the QR code (first private address, saved when the PC answered on its Tailscale
+  address). Scanning the QR code again repairs a PC saved without one.
+- Offline PC, in its menu: "iOS does not let 9D Remote reach your PC" with a button to
+  Settings when a Network.framework connection reports `local_network_denied` (Apple
+  TN3179; only possible for addresses of the Wi-Fi the device itself is on, not behind
+  another router). Otherwise, while this feature is off or has no PC, a hint about
+  different networks.
 - Off switch: `stop` (login kept). Log out: `logout`, `stop`, then the app
   deletes the whole state directory.
 

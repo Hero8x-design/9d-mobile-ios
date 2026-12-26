@@ -31,6 +31,11 @@
 // (address updated) or adds it (isNew = YES). nil when the PC does not answer.
 // tailscaleAddress (optional, 100.64/10 from the same QR code) becomes the PC's
 // external address, polled after its LAN addresses, to reach it away from home.
-- (TemporaryHost*) nineDFindOrAddHost:(NSString*)hostAddress tailscaleAddress:(NSString*)tailscaleAddress isNew:(BOOL*)isNew;
+// lanAddresses (optional, "ip:port" from the same QR code): when the PC answered on its
+// Tailscale address, one of them becomes its local address, which that answer does not tell.
+- (TemporaryHost*) nineDFindOrAddHost:(NSString*)hostAddress
+                     tailscaleAddress:(NSString*)tailscaleAddress
+                         lanAddresses:(NSArray<NSString*>*)lanAddresses
+                                isNew:(BOOL*)isNew;
 
 @end

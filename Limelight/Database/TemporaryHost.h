@@ -17,6 +17,8 @@
 @property (atomic, nullable, retain) NSString * currentGame;
 @property (atomic) unsigned short httpsPort;
 @property (atomic) BOOL isNvidiaServerSoftware;
+// 9D Mobile: offline because iOS refuses its LAN address (Local Network permission off). Not stored.
+@property (atomic) BOOL nineDLanDenied;
 
 @property (atomic, nullable, retain) NSData *serverCert;
 @property (atomic, nullable, retain) NSString *address;

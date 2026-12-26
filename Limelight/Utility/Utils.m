@@ -9,6 +9,7 @@
 #import "Utils.h"
 
 #if TARGET_OS_IOS
+#import <Network/Network.h>
 #import "NineDKeyDefaults.h"
 #endif
 
@@ -170,6 +171,69 @@
     }
     return (ntohl(addr.s_addr) & 0xFFC00000) == 0x64400000;
 }
+
++ (BOOL) isPrivateLanAddress:(NSString*)addressPort {
+    if (addressPort.length == 0) {
+        return NO;
+    }
+    NSString* address = [self addressPortStringToAddress:addressPort];
+    struct in_addr addr;
+    if (address == nil || inet_pton(AF_INET, [address UTF8String], &addr) != 1) {
+        return NO;
+    }
+    uint32_t ip = ntohl(addr.s_addr);
+    return (ip & 0xFF000000) == 0x0A000000 || (ip & 0xFFF00000) == 0xAC100000 || (ip & 0xFFFF0000) == 0xC0A80000;
+}
+
+#if TARGET_OS_IOS
+// iOS has no call that tells the state of the permission. Apple's way (TN3179) is a
+// Network.framework connection: without the permission it is "waiting" and its path says
+// "local network denied". Only addresses of the Wi-Fi the device is on count as local for
+// iOS: one behind another router is never refused, and this then returns NO.
++ (BOOL) isLocalNetworkDeniedForAddress:(NSString*)addressPort {
+    NSString* address = addressPort.length > 0 ? [self addressPortStringToAddress:addressPort] : nil;
+    if (address.length == 0) {
+        return NO;
+    }
+    NSString* port = [NSString stringWithFormat:@"%u", (unsigned int)[self addressPortStringToPort:addressPort]];
+    nw_endpoint_t endpoint = nw_endpoint_create_host([address UTF8String], [port UTF8String]);
+    nw_parameters_t parameters = nw_parameters_create_secure_tcp(NW_PARAMETERS_DISABLE_PROTOCOL, NW_PARAMETERS_DEFAULT_CONFIGURATION);
+    __block nw_connection_t connection = nw_connection_create(endpoint, parameters);
+    if (connection == nil) {
+        return NO;
+    }
+
+    dispatch_queue_t queue = dispatch_queue_create("online.ninedragons.lancheck", DISPATCH_QUEUE_SERIAL);
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    __block BOOL denied = NO; // only touched on the queue, like connection from here on
+    nw_connection_set_queue(connection, queue);
+    nw_connection_set_state_changed_handler(connection, ^(nw_connection_state_t state, nw_error_t error) {
+        if (connection == nil) {
+            return; // over
+        }
+        if (state == nw_connection_state_waiting) {
+            nw_path_t path = nw_connection_copy_current_path(connection);
+            if (path != nil && nw_path_get_unsatisfied_reason(path) == nw_path_unsatisfied_reason_local_network_denied) {
+                denied = YES;
+                dispatch_semaphore_signal(done);
+            }
+        }
+        else if (state == nw_connection_state_ready || state == nw_connection_state_failed) {
+            dispatch_semaphore_signal(done);
+        }
+    });
+    nw_connection_start(connection);
+    dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)NSEC_PER_SEC));
+
+    __block BOOL result = NO;
+    dispatch_sync(queue, ^{
+        result = denied;
+        nw_connection_cancel(connection);
+        connection = nil; // the handler and the connection hold each other
+    });
+    return result;
+}
+#endif
 
 + (CGSize) getDisplayResolutionForWindow:(UIWindow*)window safeArea:(BOOL)safeArea {
     if (window == nil) {

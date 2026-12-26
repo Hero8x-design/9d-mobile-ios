@@ -46,8 +46,8 @@ static const int NINED_LINK_LOGIN_TRIES = 5;
 static const NSTimeInterval NINED_LINK_RETRY_AFTER = 10.0;
 
 // No PC chosen yet: the device list is read once a second and must be the same this many
-// times in a row (5 seconds) before its only PC is chosen, so an incomplete first list or a
-// second PC that is just being added does not lead to a wrong choice
+// times in a row (5 seconds) before a PC is chosen, so an incomplete first list or a second PC
+// that is just being added does not lead to a wrong choice
 static const int NINED_LINK_AUTO_STABLE = 6;
 // Given up after this many reads; the next launch, return to the foreground, network change or
 // status poll of the screen starts again
@@ -74,7 +74,7 @@ static NSTimeInterval sLastFailure; // uptime of the last failed attempt, 0 = no
 static nw_path_monitor_t sPathMonitor;
 static NSString *sDefaultIfName;
 static NSUInteger sAutoGeneration;  // bumped on every start / stop, cancels stale steps
-static BOOL sAutoActive;            // looking for the account's only PC
+static BOOL sAutoActive;            // looking for the account's PC to choose
 static NSString *sAutoList;         // the device list read last, nil = none
 static int sAutoSame;               // reads in a row with that list
 static NSUInteger sNetGeneration;
@@ -113,11 +113,12 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsEnglish(void) {
     return @{
         @"title": @"Play away from home",
         @"intro": @"Play on your own PC at home while you are on mobile data or another Wi-Fi. At home you do not need this: the app always uses your own Wi-Fi first.",
-        @"steps": @"1. On the PC: install the official Tailscale app and log in. Leave the PC on.\n2. Here: turn on \"Play away from home\" and log in to Tailscale with the same account.\n3. Choose your PC in the list (if the account has only one Windows PC, the app chooses it). Then go back and start the game as usual.",
+        @"steps": @"1. On the PC: install the official Tailscale app and log in. Leave the PC on.\n2. Here: turn on \"Play away from home\" and log in to Tailscale with the same account.\n3. Wait for \"Ready\". The app chooses the PC you have paired; if it cannot tell which one that is, choose your PC in the list. Then go back and start the game as usual.",
         @"pair_first": @"The PC must already be paired with 9D Remote. Do that once at home, on the same Wi-Fi: \"Scan QR\" on the PC list.",
         @"switch": @"Play away from home",
         @"st_off": @"Off. While it is off, nothing is sent to Tailscale.",
         @"st_starting": @"Connecting to Tailscale…",
+        @"st_starting_slow": @"Still connecting to Tailscale… This takes longer than usual: check the internet connection, or try another network.",
         @"st_stopping": @"Please wait…",
         @"st_needs_login": @"On. Next step: log in to Tailscale.",
         @"st_machine_auth": @"Waiting for this device to be approved in the admin console of your Tailscale account.",
@@ -128,7 +129,28 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsEnglish(void) {
         @"st_pc_offline": @"%@ is not online in Tailscale. Turn the PC on and check that its Tailscale app is logged in.",
         @"st_pc_not_paired": @"%@ answers, but it is not paired with 9D Remote yet. Pair it once at home, on the same Wi-Fi: \"Scan QR\" on the PC list.",
         @"st_pc_no_answer": @"%@ is in your Tailscale account, but the streaming software on it (Sunshine) does not answer. On the PC, open the 9D launcher and press \"Play on your phone\".",
+        @"st_pc_no_path": @"No connection to %@ through Tailscale yet. Check that the PC is on and not asleep, and check the internet connection on both sides.",
         @"st_pc_error": @"Cannot connect to %@. %@",
+        @"st_pc_wrong": @"%@ cannot be used yet. The PC paired with this app is %@: choose that one in the list below.",
+        // Small line for support while it is not ready (no account, address or link in it)
+        @"dt_line": @"Details: %@",
+        @"dt_node": @"Tailscale %@",
+        @"dt_no_pc": @"no PC chosen (%@ in the account, %@ paired)",
+        @"dt_paired": @"paired PC chosen",
+        @"dt_not_paired": @"chosen PC is not a known paired PC",
+        @"dt_pc_gone": @"chosen PC is not in the list",
+        @"dt_pc_online": @"PC online",
+        @"dt_pc_offline": @"PC offline",
+        @"dt_link_open": @"link open",
+        @"dt_link_opening": @"link opening",
+        @"dt_link_closed": @"link closed",
+        @"dt_wait": @"PC not asked yet",
+        @"dt_ready": @"PC answers",
+        @"dt_answers_unpaired": @"PC answers, not paired",
+        @"dt_no_answer": @"PC does not answer (%@)",
+        @"dt_direct": @"direct %@ ms",
+        @"dt_relay": @"relay %@ ms",
+        @"dt_no_path": @"no path",
         @"data_notice": @"When you turn this on, Tailscale Inc. (another company) receives: your Tailscale account details (such as name and email), this device's name, model and iOS version, its IP addresses and connection data. Tailscale needs them to connect this device to your PC. While this is off, nothing is sent.",
         @"step_login": @"Step 2: log in to Tailscale",
         @"login": @"Log in to Tailscale",
@@ -156,6 +178,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsEnglish(void) {
         @"peers_none": @"No Windows PC found in this Tailscale account. Install the Tailscale app on the PC and log in there with the same account.",
         @"online": @"online",
         @"offline": @"offline",
+        @"pc_paired": @"paired with this app",
         @"key_expired": @"login expired, log in again on the PC",
         @"path_direct": @"Connection: direct, %@ ms",
         @"path_relay": @"Connection: through a Tailscale relay (may be slower), %@ ms",
@@ -183,11 +206,12 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
     return @{
         @"title": @"Chơi ngoài nhà",
         @"intro": @"Chơi trên PC ở nhà của bạn khi đang dùng 4G/5G hoặc Wi-Fi khác. Ở nhà thì không cần: app luôn dùng Wi-Fi nhà trước.",
-        @"steps": @"1. Trên PC: cài app Tailscale chính thức và đăng nhập. Để PC mở.\n2. Ở đây: bật \"Chơi ngoài nhà\" và đăng nhập Tailscale bằng cùng tài khoản.\n3. Chọn PC của bạn trong danh sách (tài khoản chỉ có một PC Windows thì app tự chọn). Sau đó quay lại và vào game như bình thường.",
+        @"steps": @"1. Trên PC: cài app Tailscale chính thức và đăng nhập. Để PC mở.\n2. Ở đây: bật \"Chơi ngoài nhà\" và đăng nhập Tailscale bằng cùng tài khoản.\n3. Chờ hiện \"Đã sẵn sàng\". App tự chọn PC bạn đã ghép; nếu app không biết là PC nào thì bạn chọn trong danh sách. Sau đó quay lại và vào game như bình thường.",
         @"pair_first": @"PC phải được ghép với 9D Remote từ trước. Chỉ cần ghép một lần ở nhà, cùng Wi-Fi: nút \"Quét QR\" ở danh sách PC.",
         @"switch": @"Chơi ngoài nhà",
         @"st_off": @"Đang tắt. Khi tắt, app không gửi gì tới Tailscale.",
         @"st_starting": @"Đang kết nối Tailscale…",
+        @"st_starting_slow": @"Vẫn đang kết nối Tailscale… Lâu hơn bình thường: hãy kiểm tra mạng hoặc thử mạng khác.",
         @"st_stopping": @"Chờ một chút…",
         @"st_needs_login": @"Đã bật. Bước tiếp theo: đăng nhập Tailscale.",
         @"st_machine_auth": @"Đang chờ duyệt máy này trong trang quản trị tài khoản Tailscale của bạn.",
@@ -198,7 +222,28 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
         @"st_pc_offline": @"%@ không trực tuyến trên Tailscale. Hãy mở PC và kiểm tra app Tailscale trên PC đã đăng nhập.",
         @"st_pc_not_paired": @"%@ có trả lời nhưng chưa được ghép với 9D Remote. Hãy ghép một lần ở nhà, cùng Wi-Fi: nút \"Quét QR\" ở danh sách PC.",
         @"st_pc_no_answer": @"%@ có trong tài khoản Tailscale của bạn nhưng phần mềm phát hình trên đó (Sunshine) không trả lời. Trên PC, hãy mở launcher 9D và bấm \"Chơi trên điện thoại\".",
+        @"st_pc_no_path": @"Chưa nối được tới %@ qua Tailscale. Kiểm tra PC đang mở và không ngủ, và kiểm tra mạng ở cả hai bên.",
         @"st_pc_error": @"Không nối được tới %@. %@",
+        @"st_pc_wrong": @"%@ chưa dùng được. PC đã ghép với app là %@: hãy chọn PC đó trong danh sách bên dưới.",
+        // Dòng nhỏ để hỗ trợ khi chưa sẵn sàng (không có tài khoản, địa chỉ hay link)
+        @"dt_line": @"Chi tiết: %@",
+        @"dt_node": @"Tailscale %@",
+        @"dt_no_pc": @"chưa chọn PC (tài khoản có %@, đã ghép %@)",
+        @"dt_paired": @"đã chọn PC đã ghép",
+        @"dt_not_paired": @"PC đang chọn chưa rõ là PC đã ghép",
+        @"dt_pc_gone": @"PC đang chọn không có trong danh sách",
+        @"dt_pc_online": @"PC trực tuyến",
+        @"dt_pc_offline": @"PC ngoại tuyến",
+        @"dt_link_open": @"đường nối đã mở",
+        @"dt_link_opening": @"đang mở đường nối",
+        @"dt_link_closed": @"đường nối chưa mở",
+        @"dt_wait": @"chưa hỏi được PC",
+        @"dt_ready": @"PC có trả lời",
+        @"dt_answers_unpaired": @"PC trả lời, chưa ghép",
+        @"dt_no_answer": @"PC không trả lời (%@)",
+        @"dt_direct": @"trực tiếp %@ ms",
+        @"dt_relay": @"chuyển tiếp %@ ms",
+        @"dt_no_path": @"chưa có đường tới PC",
         @"data_notice": @"Khi bạn bật tính năng này, Tailscale Inc. (một công ty khác) nhận được: thông tin tài khoản Tailscale của bạn (như tên, email), tên, đời máy và phiên bản iOS của máy này, địa chỉ IP và dữ liệu kết nối. Tailscale cần các thông tin đó để nối máy này với PC của bạn. Khi tắt thì không gửi gì.",
         @"step_login": @"Bước 2: đăng nhập Tailscale",
         @"login": @"Đăng nhập Tailscale",
@@ -226,6 +271,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
         @"peers_none": @"Không thấy PC Windows nào trong tài khoản Tailscale này. Hãy cài app Tailscale trên PC và đăng nhập cùng tài khoản.",
         @"online": @"trực tuyến",
         @"offline": @"ngoại tuyến",
+        @"pc_paired": @"đã ghép với app",
         @"key_expired": @"hết hạn đăng nhập, hãy đăng nhập lại trên PC",
         @"path_direct": @"Kết nối: trực tiếp, %@ ms",
         @"path_relay": @"Kết nối: qua máy chuyển tiếp của Tailscale (có thể chậm hơn), %@ ms",
@@ -255,6 +301,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
 + (void)openProxyOnQueue;
 + (void)openProxyStepOnQueue:(NSUInteger)generation attempt:(int)attempt misses:(int)misses;
 + (void)closeProxyOnQueue:(BOOL)reopening;
++ (NSArray<NineDLinkPc *> *)pcsFromPeersJson:(NSString *)peersJson;
 + (void)startAutoChooseOnQueue:(BOOL)restart;
 + (void)autoChooseStepOnQueue:(NSUInteger)generation attempt:(int)attempt;
 + (void)startPathMonitorOnQueue;
@@ -685,7 +732,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
     [self openProxyOnQueue];
 }
 
-// ---- the only PC of the account is chosen by itself ----
+// ---- the account's PCs; the paired one is chosen by itself ----
 
 static NSArray *NineDLinkPeerArray(NSString *peersJson) {
     NSData *data = [peersJson dataUsingEncoding:NSUTF8StringEncoding];
@@ -703,6 +750,65 @@ static BOOL NineDLinkPeerBool(NSDictionary *peer, NSString *key) {
     return [value respondsToSelector:@selector(boolValue)] && [value boolValue];
 }
 
+// Marks the PCs that are paired with this app. For each paired PC of the app's own list: the
+// account's PC with one of its saved Tailscale addresses, else the one with its name.
+static void NineDLinkMarkPaired(NSArray<NineDLinkPc *> *pcs, NSArray<TemporaryHost *> *hosts) {
+    for (TemporaryHost *host in hosts) {
+        if (host.pairState != PairStatePaired) {
+            continue;
+        }
+        BOOL found = NO;
+        for (NSString *saved in @[host.externalAddress ?: @"", host.address ?: @"", host.localAddress ?: @""]) {
+            if (![Utils isTailscaleAddress:saved]) {
+                continue;
+            }
+            NSString *ip = [Utils addressPortStringToAddress:saved];
+            for (NineDLinkPc *pc in pcs) {
+                if ([pc.ips containsObject:ip]) {
+                    pc.match = NineDLinkPcMatchAddress;
+                    found = YES;
+                }
+            }
+        }
+        NSString *name = [host.name trim];
+        if (found || name.length == 0) {
+            continue;
+        }
+        for (NineDLinkPc *pc in pcs) {
+            if (pc.match == NineDLinkPcMatchNone && [pc.name caseInsensitiveCompare:name] == NSOrderedSame) {
+                pc.match = NineDLinkPcMatchName;
+            }
+        }
+    }
+}
+
+// The PC to choose without asking: the one with a paired PC's address, else the one with a
+// paired PC's name, else the only one. nil when there are several, or when that PC is not
+// known to run Windows or its login expired: then the player chooses.
+static NineDLinkPc *NineDLinkPcToChoose(NSArray<NineDLinkPc *> *pcs) {
+    NineDLinkPc *choice = nil;
+    for (NSNumber *match in @[@(NineDLinkPcMatchAddress), @(NineDLinkPcMatchName)]) {
+        int count = 0;
+        for (NineDLinkPc *pc in pcs) {
+            if (pc.match == match.integerValue) {
+                choice = pc;
+                count++;
+            }
+        }
+        if (count > 1) {
+            return nil;
+        }
+        if (count == 1) {
+            break;
+        }
+    }
+    if (choice == nil && pcs.count == 1) {
+        choice = pcs[0];
+    }
+    return choice.windows && !choice.expired ? choice : nil;
+}
+
+// Queue only (reads the app's saved PCs)
 + (NSArray<NineDLinkPc *> *)pcsFromPeersJson:(NSString *)peersJson {
     NSMutableArray<NineDLinkPc *> *pcs = [NSMutableArray array];
     for (NSDictionary *p in NineDLinkPeerArray(peersJson)) {
@@ -723,9 +829,26 @@ static BOOL NineDLinkPeerBool(NSDictionary *peer, NSString *key) {
         pc.windows = os.length > 0;
         pc.online = NineDLinkPeerBool(p, @"online");
         pc.expired = NineDLinkPeerBool(p, @"expired");
+        NSMutableArray<NSString *> *ips = [NSMutableArray array];
+        NSArray *peerIps = p[@"ips"];
+        if ([peerIps isKindOfClass:[NSArray class]]) {
+            for (NSString *ip in peerIps) {
+                if ([ip isKindOfClass:[NSString class]]) {
+                    [ips addObject:ip];
+                }
+            }
+        }
+        pc.ips = ips;
         [pcs addObject:pc];
     }
+    if (pcs.count > 0) {
+        NineDLinkMarkPaired(pcs, [[[DataManager alloc] init] getHosts]);
+    }
     [pcs sortUsingComparator:^NSComparisonResult(NineDLinkPc *a, NineDLinkPc *b) {
+        BOOL aPaired = a.match != NineDLinkPcMatchNone, bPaired = b.match != NineDLinkPcMatchNone;
+        if (aPaired != bPaired) {
+            return aPaired ? NSOrderedAscending : NSOrderedDescending;
+        }
         if (a.online != b.online) {
             return a.online ? NSOrderedAscending : NSOrderedDescending;
         }
@@ -734,7 +857,7 @@ static BOOL NineDLinkPeerBool(NSDictionary *peer, NSString *key) {
     return pcs;
 }
 
-// Queue only. Starts looking for the account's only PC when the feature is on and no PC is
+// Queue only. Starts looking for the PC to choose when the feature is on and no PC is
 // chosen. restart: begins counting again (or stops, when there is nothing to look for).
 + (void)startAutoChooseOnQueue:(BOOL)restart {
     if (sAutoActive && !restart) {
@@ -770,17 +893,14 @@ static BOOL NineDLinkPeerBool(NSDictionary *peer, NSString *key) {
         }
         sAutoSame = [list isEqualToString:sAutoList] ? sAutoSame + 1 : 1;
         sAutoList = list;
-        NSArray<NineDLinkPc *> *pcs = [self pcsFromPeersJson:json];
-        NineDLinkPc *pc = pcs.count == 1 ? pcs[0] : nil;
-        // One that Tailscale does not know as Windows, or whose login expired, is left to
-        // the player
-        if (sAutoSame >= NINED_LINK_AUTO_STABLE && pc.windows && !pc.expired) {
+        NineDLinkPc *pc = sAutoSame >= NINED_LINK_AUTO_STABLE ? NineDLinkPcToChoose([self pcsFromPeersJson:json]) : nil;
+        if (pc != nil) {
             sAutoActive = NO;
             // On the main thread, like a tap, the switch and the log out: checked again
             // there, so none of them is ever overridden
             dispatch_async(dispatch_get_main_queue(), ^{
                 if ([NineDLink isEnabled] && [NineDLink chosenPcId] == nil) {
-                    Log(LOG_I, @"9D away: the only PC of the account was chosen");
+                    Log(LOG_I, @"9D away: PC chosen by itself (match %d)", (int)pc.match);
                     [NineDLink choosePcWithId:pc.pcId name:pc.name];
                 }
             });
@@ -911,7 +1031,7 @@ static BOOL NineDLinkPeerBool(NSDictionary *peer, NSString *key) {
         BOOL running = [status.state isEqualToString:@"Running"];
         status.authURL = ([status.state isEqualToString:@"NeedsLogin"] ? NinelinkAuthURL() : nil) ?: @"";
         status.selfJson = (running ? NinelinkSelf() : nil) ?: @"{}";
-        status.peersJson = (running ? NinelinkPeers() : nil) ?: @"[]";
+        status.pcs = running ? [NineDLink pcsFromPeersJson:NinelinkPeers()] : @[];
         if (running) {
             [NineDLink healProxyOnQueue:NO];
             [NineDLink startAutoChooseOnQueue:NO];
@@ -937,15 +1057,17 @@ static BOOL NineDLinkPeerBool(NSDictionary *peer, NSString *key) {
 // Not on the serial queue: the request goes through the proxy, which has its own Go threads.
 // Plain serverinfo is enough to know which PC answers; whether it is paired is in the saved
 // PC (kept up to date by discovery).
-+ (void)checkPc:(void (^)(NineDLinkPcCheck))reply {
++ (void)checkPc:(void (^)(NineDLinkPcCheck, NSInteger))reply {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         NineDLinkPcCheck result = NineDLinkPcNoAnswer;
+        NSInteger code = 0;
         NSString *address = [NineDLink tunnelAddress];
         if (address != nil) {
             HttpManager *hMan = [[HttpManager alloc] initWithAddress:address httpsPort:0 serverCert:nil useTrueUid:NO];
             ServerInfoResponse *response = [[ServerInfoResponse alloc] init];
             [hMan executeRequestSynchronously:[HttpRequest requestForResponse:response
-                                                               withUrlRequest:[hMan newHttpServerInfoRequest:true]]];
+                                                               withUrlRequest:[hMan newHttpServerInfoRequest:false]]]; // 5 s
+            code = [response isStatusOk] ? 0 : response.statusCode;
             NSString *uuid = [response isStatusOk] ? [[response getStringTag:TAG_UNIQUE_ID] trim] : nil;
             if (uuid.length > 0) {
                 result = NineDLinkPcNotPaired;
@@ -958,7 +1080,7 @@ static BOOL NineDLinkPeerBool(NSDictionary *peer, NSString *key) {
             }
         }
         dispatch_async(dispatch_get_main_queue(), ^{
-            reply(result);
+            reply(result, code);
         });
     });
 }
