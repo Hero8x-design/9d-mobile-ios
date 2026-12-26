@@ -74,9 +74,11 @@ for SYM in NinelinkStart NinelinkStartProxy NinelinkProxyAlive NinelinkRestartPr
   grep -q "$SYM" "$HDR" || fail "gomobile bind" "$SYM missing from Ninelink.objc.h"
 done
 
-SLICES=$(find "$OUT" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | sort | tr '\n' ' ')
-echo "::notice title=Ninelink.xcframework::$(du -sh "$OUT" | cut -f1) (slices: $SLICES; min iOS $MIN_IOS; tags ts_omit_logtail)"
+SLICES=""
 for BIN in "$OUT"/*/Ninelink.framework/Ninelink; do
-  [ -f "$BIN" ] && echo "  $(du -h "$BIN" | cut -f1)  ${BIN#$ROOT/}"
+  [ -f "$BIN" ] || continue
+  SLICE=$(basename "$(dirname "$(dirname "$BIN")")")
+  SLICES="$SLICES $SLICE=$(du -h "$BIN" | cut -f1)($(lipo -archs "$BIN" 2>/dev/null | tr ' ' '+'))"
 done
+echo "::notice title=Ninelink.xcframework::$(du -sh "$OUT" | cut -f1) total; static archives:$SLICES; min iOS $MIN_IOS; tags ts_omit_logtail"
 exit 0

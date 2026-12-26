@@ -71,13 +71,14 @@ jobs:
       # 9D Remote P0 (branch p0-ninelink): the embedded Tailscale node (Go module ninelink/)
       # as a static Ninelink.xcframework linked by the iOS target. Not in git: built here.
       - name: Set up Go (NineLink)
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version: '1.27.5'
           cache-dependency-path: ninelink/go.sum
 
       - name: Build Ninelink.xcframework (gomobile bind)
         run: bash ninelink/build-xcframework.sh
+
       - name: Build Debug for the simulator
         run: |
           set -o pipefail
@@ -87,6 +88,27 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             clean build 2>&1 | tee "$RUNNER_TEMP/logs/build-ios-simulator.log"
+
+      # NineLink P0: the build must really contain the P0 code (NINELINK_P0 defined for the
+      # iOS target) and the Go library (Ninelink.xcframework linked), else this fails.
+      - name: Check that NineLink is in the app
+        run: |
+          APP=$(find "$HOME/Library/Developer/Xcode/DerivedData" -type d -name 'Moonlight.app' -path '*Debug-iphonesimulator*' 2>/dev/null | head -n 1 || true)
+          [ -n "$APP" ] || { echo "::error title=NineLink check::Moonlight.app not found"; exit 1; }
+          SYMS=$(for B in "$APP"/Moonlight "$APP"/*.dylib; do if [ -f "$B" ]; then nm "$B" 2>/dev/null || true; fi; done)
+          MISSING=""
+          for S in '_NinelinkStart' '_NinelinkStartProxy' '_OBJC_CLASS_$_NineDLink' '_OBJC_CLASS_$_NineDLinkViewController'; do
+            # defined (not "U") symbol with exactly this name
+            printf '%s\n' "$SYMS" | awk -v s="$S" '$NF == s && $(NF-1) ~ /^[TtSsDd]$/ { f = 1 } END { exit !f }' || MISSING="$MISSING $S"
+          done
+          if [ -n "$MISSING" ]; then
+            echo "::error title=NineLink check::missing from the app binary:$MISSING (NINELINK_P0 not defined or Ninelink.xcframework not linked)"
+            exit 1
+          fi
+          echo "::notice title=NineLink check::P0 code and Go library are in the app ($(printf '%s\n' "$SYMS" | grep -cE ' T _Ninelink[A-Z]') exported Ninelink functions)"
+          # Compiler / linker warnings about the P0 code or the Go library (info only)
+          WARN=$(grep -E "warning:" "$RUNNER_TEMP/logs/build-ios-simulator.log" 2>/dev/null | grep -iE "NineDLink|Ninelink|DiscoveryWorker\.m|Connection\.m|MainFrameViewController\.m" | sed -E 's#^/Users/runner/work/[^/]+/[^/]+/##' | awk '!seen[$0]++' | head -n 30 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g' || true)
+          [ -z "$WARN" ] || echo "::warning title=NineLink build warnings::$WARN"
 
       # Information only (never fails the job): checks that PrivacyInfo.xcprivacy is in the
       # app and lists the "required reason" APIs each binary references (the app binary
@@ -228,13 +250,14 @@ jobs:
       # 9D Remote P0 (branch p0-ninelink): the embedded Tailscale node (Go module ninelink/)
       # as a static Ninelink.xcframework linked by the iOS target. Not in git: built here.
       - name: Set up Go (NineLink)
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version: '1.27.5'
           cache-dependency-path: ninelink/go.sum
 
       - name: Build Ninelink.xcframework (gomobile bind)
         run: bash ninelink/build-xcframework.sh
+
       - name: Install the distribution certificate and the provisioning profile
         env:
           IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
