@@ -25,7 +25,8 @@ Từ bản 1.2.0, tên app hiện trên điện thoại là **9D Remote** (mã n
 | Bảng chữ trên bàn phím | mở bàn phím thì ẩn nút 9D (cả Camera), hiện dải chữ đã gõ ngay trên bàn phím; Enter / đóng bàn phím là xoá. Chỉ để xem, phím vẫn gửi như cũ |
 | Nút Kết thúc / vuốt từ mép trái | menu "9D Remote": Thoát game (đóng trên PC) / Tạm rời / Đổi / mở thêm client (F24, chỉ khi đã kết nối) / Huỷ |
 
-Các công tắc nằm cuối trang **Cài đặt** (bánh răng).
+Các công tắc nằm cuối trang **Cài đặt** (bánh răng). Cài đặt không còn mục Độ phân giải, Tốc độ khung hình và Bitrate:
+khung game chọn trước mỗi lần mở đã quyết định cả ba.
 
 ## Khóa chỉ dùng cho 9D
 
@@ -54,7 +55,7 @@ Cần máy Mac có **Xcode 27** trở lên (mã dùng SDK iOS 27.1).
 ```bash
 git clone --recursive <repo của bạn> moonlight-ios
 cd moonlight-ios
-git checkout 9d-mobile
+git checkout release-1.3      # bản 1.3.0; nhánh 9d-mobile là bản 1.2.0 trở về trước
 python3 setup-deps.py          # tải thư viện dựng sẵn (FFmpeg, opus, expat)
 open Moonlight.xcodeproj       # chọn scheme "Moonlight", chọn iPhone, bấm Run
 ```
@@ -141,7 +142,7 @@ Nếu ảnh `macos-26` chưa có Xcode 27, vào **Settings → Secrets and varia
   1. Trước mắt chỉ dùng **TestFlight thử nội bộ** (internal testing, người trong team App Store Connect), không mở công khai.
   2. Trước khi đưa lên App Store hoặc mở TestFlight công khai (public link), **xin phép nhóm Moonlight**
      (<https://github.com/moonlight-stream>) bằng văn bản.
-  3. Dù phát hành kiểu nào, luôn công khai mã nguồn của đúng bản đã phát (repo này, nhánh `9d-mobile`) kèm giấy phép GPL v3.
+  3. Dù phát hành kiểu nào, luôn công khai mã nguồn của đúng bản đã phát (repo này: nhánh `release-1.3` cho bản 1.3.0, `9d-mobile` cho các bản cũ hơn) kèm giấy phép GPL v3.
 - Đây là ghi chú để cân nhắc, không phải tư vấn pháp lý.
 
 ---
@@ -167,7 +168,8 @@ Since 1.2.0 the app is shown on the phone as **9D Remote** (source, bundle id an
   the phone needs no Tailscale app; the PC runs the official one. **Off by default**: until it is turned on no node is
   started and nothing is sent to Tailscale. Open it from Settings, the navigation bar of the PC list or a PC's long-press
   menu: turn it on, log in with the same account, choose the PC. The app remembers the PC by its Tailscale node id and
-  connects again at every launch. LAN addresses are always tried first and a PC is never paired this way. There is an off
+  connects again at every launch. Only Windows PCs are listed, and the screen says "Ready" only after a paired PC has
+  answered through the connection. LAN addresses are always tried first and a PC is never paired this way. There is an off
   switch and a log out that also deletes the Tailscale data on the device. Tailscale is a separate service by
   Tailscale Inc.; 9D Remote is not affiliated with it.
 - With the official Tailscale app on the phone instead: install Tailscale on the PC and the phone (same account) and scan the QR once at
@@ -191,7 +193,8 @@ Since 1.2.0 the app is shown on the phone as **9D Remote** (source, bundle id an
 - Exit key / left-edge swipe: "9D Remote" menu: Quit game (close it on the PC) / Leave for now / Switch / open client
   (F24, only once connected) / Cancel.
 
-The switches are at the bottom of **Settings** (gear button).
+The switches are at the bottom of **Settings** (gear button). Resolution, Frame Rate and Bitrate are not in Settings any
+more: the game frame chosen before a launch sets all three.
 
 ## 9D-only lock
 
@@ -207,7 +210,7 @@ The iOS app works only for Cửu Long Tranh Bá; it cannot be used as a general 
   auto start, home screen shortcut, link) goes through it. The launch/resume request itself has one more backstop.
 - **QR-paired PCs only**: no "Add PC by IP address" (+ tile) and no LAN auto-discovery (mDNS). Saved PCs are still polled.
   Pairing works only with the PIN preset in the 9D launcher's QR code; tapping an unpaired PC without a QR shows a short
-  message: open the 9D launcher → "Play on phone" → **Scan QR**. If the PC's IP address changes, scan the QR again (the app
+  message: open the 9D launcher → "Play on your phone" → **Scan QR**. If the PC's IP address changes, scan the QR again (the app
   updates the address).
 - PCs paired before keep working if they have the Cửu Long Tranh Bá entry.
 - The 9D launcher (PC side) keeps only the 9D app in Sunshine (deletes "Desktop" and "Steam Big Picture"); that part lives in
@@ -221,7 +224,7 @@ Needs a Mac with **Xcode 27** or newer (the code uses the iOS 27.1 SDK).
 ```bash
 git clone --recursive <your repo> moonlight-ios
 cd moonlight-ios
-git checkout 9d-mobile
+git checkout release-1.3      # 1.3.0; the branch 9d-mobile is 1.2.0 and older
 python3 setup-deps.py          # prebuilt FFmpeg, opus, expat
 open Moonlight.xcodeproj       # scheme "Moonlight", pick an iPhone, Run
 ```
@@ -275,5 +278,5 @@ with another runner label, for example `macos-27` once GitHub offers it, or a se
   1. For now use **TestFlight internal testing** only (members of the App Store Connect team), no public link.
   2. Before an App Store release or a public TestFlight link, **ask the Moonlight maintainers**
      (<https://github.com/moonlight-stream>) for written permission.
-  3. Whatever the channel, always publish the exact source of what was shipped (this repo, branch `9d-mobile`) with the GPL v3.
+  3. Whatever the channel, always publish the exact source of what was shipped (this repo, branch `release-1.3` for 1.3.0, `9d-mobile` for older versions) with the GPL v3.
 - This is a note for planning, not legal advice.

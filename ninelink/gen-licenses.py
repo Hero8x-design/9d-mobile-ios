@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Generates Limelight/NineDMobile/NineDThirdPartyLicenses.txt: the licence notices of
-Tailscale, Go and every other Go module that is really linked into Ninelink.xcframework
-(shown in the app under Settings > About > Open source licences).
+everything built into the iOS app (shown there under Settings > About > Open source
+licences): the native libraries of the streaming part (NATIVE below), Tailscale, Go and
+every other Go module that is really linked into Ninelink.xcframework.
 
-The list comes from "go list -deps" with the same GOOS, GOARCH and tags as the iOS build,
+The Go list comes from "go list -deps" with the same GOOS, GOARCH and tags as the iOS build,
 the texts from the module cache (every LICENSE / COPYING / NOTICE / PATENTS file between a
-linked package and the root of its module) and from GOROOT. Identical texts are printed once.
+linked package and the root of its module) and from GOROOT. The native list is kept by hand:
+change it when setup-deps.py, a submodule or the OpenSSL package changes (texts of the
+prebuilt ones: native-licenses/, taken from their sources at the versions named below).
+Identical texts are printed once.
 
   python3 ninelink/gen-licenses.py          write the file
   python3 ninelink/gen-licenses.py --check  exit 1 if the committed file is out of date
@@ -25,6 +29,28 @@ GO = os.environ.get("GO", "go")
 NAME = re.compile(r"^(LICEN[CS]E|COPYING|NOTICE|PATENTS)([._-].*)?$", re.IGNORECASE)
 TEXT_SUFFIX = ("", ".txt", ".md", ".rst")
 RULE = "=" * 72
+COMMON = "../moonlight-common/moonlight-common-c/"
+
+# (component, licence files relative to this directory). The versions of FFmpeg, SDL, Opus
+# and Expat are the submodules of moonlight-stream/moonlight-mobile-deps at tag v1
+# (setup-deps.py); OpenSSL is the one in krzyzanowskim/OpenSSL-Package 4.1.1000
+# (Package.resolved).
+NATIVE = [
+    ("Moonlight for iOS and moonlight-common-c (this app is a modified version of them)",
+     ["../LICENSE.txt"]),
+    ("ENet 1.3.17, modified by the Moonlight project (dc2b340)", [COMMON + "enet/LICENSE"]),
+    ("nanors (5438d0e)", [COMMON + "nanors/LICENSE"]),
+    ("OpenSSL 4.1.1", ["native-licenses/OpenSSL-LICENSE.txt"]),
+    ("FFmpeg libavcodec, libavformat and libavutil, development version (3f890fb), used "
+     "under the LGPL 2.1 or later",
+     ["native-licenses/FFmpeg-LICENSE.md", "native-licenses/FFmpeg-COPYING.LGPLv2.1.txt"]),
+    ("SDL 3.4.14", ["native-licenses/SDL-LICENSE.txt",
+                    "native-licenses/SDL-hidapi-LICENSE.txt",
+                    "native-licenses/SDL-yuv2rgb-LICENSE.txt"]),
+    ("Opus 1.6.1", ["native-licenses/opus-COPYING.txt"]),
+    ("Expat 2.11.0", ["native-licenses/expat-COPYING.txt"]),
+    ("SWRevealViewController 2.3.0", ["../Limelight/ViewControllers/SWRevealViewController.h"]),
+]
 
 
 def go(*args, **env):
@@ -84,6 +110,22 @@ def collect():
     return components, found
 
 
+def native():
+    # component -> [(file label, text)]
+    result = []
+    for component, files in NATIVE:
+        texts = []
+        for name in files:
+            text = read(os.path.join(HERE, name))
+            if name.endswith(".h"):
+                # The licence is the first comment of the source file
+                text = text[text.index("/*") + 2:text.index("*/")]
+                text = "\n".join(line.strip() for line in text.split("\n")).strip("\n")
+            texts.append((os.path.basename(name), text))
+        result.append((component, texts))
+    return result
+
+
 def order(component):
     # Tailscale first, then Go, then the rest by name
     if component.startswith("tailscale.com "):
@@ -96,17 +138,23 @@ def order(component):
 def render():
     components, found = collect()
     lines = [
-        "9D Remote: open source components of \"Play away from home\"",
+        "9D Remote: open source components",
         "",
-        "\"Play away from home\" uses the open source client code of Tailscale and the",
-        "other components listed here, built into this app. 9D Remote is not affiliated",
-        "with, or endorsed by, Tailscale Inc. or any of these projects. \"Tailscale\" is a",
-        "trademark of Tailscale Inc.",
+        "9D Remote is free software under the GNU GPL v3, based on Moonlight for iOS. It",
+        "contains the components listed here. Its source code, with the scripts that build",
+        "or fetch them: Settings > About > Source code. 9D Remote is not affiliated with, or",
+        "endorsed by, Tailscale Inc. or any of these projects. \"Tailscale\" is a trademark of",
+        "Tailscale Inc.",
         "",
-        "Components:",
+        "Streaming, controls and screens:",
     ]
+    lines += ["  - " + c for c, _ in NATIVE]
+    lines += ["", "\"Play away from home\" (open source client code of Tailscale):"]
     lines += ["  - " + c for c in sorted(components, key=order)]
     groups = {}     # text -> [labels]
+    for component, texts in native():
+        for label, text in texts:
+            groups.setdefault(text, []).append("%s: %s" % (component, label))
     for (component, label), text in sorted(found.items(), key=lambda i: (order(i[0][0]), i[0][1])):
         groups.setdefault(text, []).append("%s: %s" % (component, label))
     for text, labels in groups.items():

@@ -60,11 +60,17 @@ if [ "$(printf '%s\n%s\n' "$MIN_IOS" 13.0 | sort -V | head -n 1)" != "13.0" ]; t
 fi
 echo "Ninelink: minimum iOS $MIN_IOS, gomobile $MOBILE_VER" | tee -a "$LOG"
 
+# Tailscale's own version numbers, as its build_dist.sh sets them: without them a gomobile
+# build calls itself "<version>-ERR-BuildInfo" (in the app and to Tailscale)
+TS_VER=$(cd "$MOD" && go list -m -f '{{.Version}}' tailscale.com 2>>"$LOG" | sed 's/^v//')
+[[ "$TS_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "go.mod" "cannot read the tailscale.com version from ninelink/go.mod ('$TS_VER')"
+STAMP="-X tailscale.com/version.longStamp=$TS_VER -X tailscale.com/version.shortStamp=$TS_VER"
+
 rm -rf "$OUT"
 mkdir -p "$(dirname "$OUT")"
 # ts_omit_logtail: Tailscale log upload compiled out (BuildInfo().logtailCompiledIn = false)
 (cd "$MOD" && run gomobile bind -v -target=ios,iossimulator -iosversion "$MIN_IOS" \
-  -tags ts_omit_logtail -trimpath -ldflags="-s -w" -o "$OUT" .) \
+  -tags ts_omit_logtail -trimpath -ldflags="-s -w $STAMP" -o "$OUT" .) \
   || fail "gomobile bind" "gomobile bind -target=ios,iossimulator failed"
 
 [ -f "$OUT/Info.plist" ] || fail "gomobile bind" "no $OUT/Info.plist after gomobile bind"
@@ -80,5 +86,5 @@ for BIN in "$OUT"/*/Ninelink.framework/Ninelink; do
   SLICE=$(basename "$(dirname "$(dirname "$BIN")")")
   SLICES="$SLICES $SLICE=$(du -h "$BIN" | cut -f1)($(lipo -archs "$BIN" 2>/dev/null | tr ' ' '+'))"
 done
-echo "::notice title=Ninelink.xcframework::$(du -sh "$OUT" | cut -f1) total; static archives:$SLICES; min iOS $MIN_IOS; tags ts_omit_logtail"
+echo "::notice title=Ninelink.xcframework::$(du -sh "$OUT" | cut -f1) total; static archives:$SLICES; min iOS $MIN_IOS; Tailscale $TS_VER; tags ts_omit_logtail"
 exit 0

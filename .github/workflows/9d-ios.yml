@@ -80,7 +80,7 @@ jobs:
         run: bash ninelink/build-xcframework.sh
 
       # The licence notices shown in the app (Settings > About > Open source licences) must
-      # match the modules really linked. To fix: python3 ninelink/gen-licenses.py
+      # match the Go modules really linked. To fix: python3 ninelink/gen-licenses.py
       - name: Check the open source licence notices
         run: |
           OUT=$(python3 ninelink/gen-licenses.py --check 2>&1) || { echo "::error title=Licence notices::$(printf '%s' "$OUT" | tail -n 20 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')"; exit 1; }
@@ -128,7 +128,8 @@ jobs:
           [ -z "$BAD" ] || { echo "::error title=App check::$BAD"; exit 1; }
           VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist" 2>/dev/null || echo '?')
           BID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist" 2>/dev/null || echo '?')
-          echo "::notice title=App::version $VER, bundle id $BID, licence notices $(wc -c < "$APP/NineDThirdPartyLicenses.txt" | tr -d ' ') bytes, no export compliance key"
+          MINOS=$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist" 2>/dev/null || echo '?')
+          echo "::notice title=App::version $VER, bundle id $BID, minimum iOS $MINOS, licence notices $(wc -c < "$APP/NineDThirdPartyLicenses.txt" | tr -d ' ') bytes, no export compliance key"
           # Compiler / linker warnings about our code or the Go library (info only)
           WARN=$(grep -E "warning:" "$RUNNER_TEMP/logs/build-ios-simulator.log" 2>/dev/null | grep -iE "NineD|Ninelink|AppDelegate\.m|SettingsViewController\.m|DiscoveryWorker\.m|Connection\.m|MainFrameViewController\.m" | sed -E 's#^/Users/runner/work/[^/]+/[^/]+/##' | awk '!seen[$0]++' | head -n 30 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g' || true)
           [ -z "$WARN" ] || echo "::warning title=Build warnings::$WARN"
