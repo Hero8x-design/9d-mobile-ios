@@ -41,6 +41,9 @@
 		9D9D0004000000000000B002 /* NineDTypingBar.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0004000000000000A002 /* NineDTypingBar.m */; };
 		9D9D0005000000000000B002 /* NineDAboutViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0005000000000000A002 /* NineDAboutViewController.m */; };
 		9D9D0006000000000000B001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 9D9D0006000000000000A001 /* PrivacyInfo.xcprivacy */; };
+		9D9D0007000000000000B002 /* NineDLink.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0007000000000000A002 /* NineDLink.m */; };
+		9D9D0007000000000000B004 /* NineDLinkViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D9D0007000000000000A004 /* NineDLinkViewController.m */; };
+		9D9D0007000000000000B005 /* Ninelink.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9D9D0007000000000000A005 /* Ninelink.xcframework */; };
 		9890CF6B203B7EE1006C4B06 /* libxml2.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 9890CF6A203B7EE1006C4B06 /* libxml2.tbd */; };
 		9897B6A1221260EF00966419 /* Controller.m in Sources */ = {isa = PBXBuildFile; fileRef = 9897B6A0221260EF00966419 /* Controller.m */; };
 		9897B6A62212732C00966419 /* Controller.m in Sources */ = {isa = PBXBuildFile; fileRef = 9897B6A0221260EF00966419 /* Controller.m */; };
@@ -261,6 +264,11 @@
 		9D9D0005000000000000A001 /* NineDAboutViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NineDAboutViewController.h; sourceTree = "<group>"; };
 		9D9D0005000000000000A002 /* NineDAboutViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDAboutViewController.m; sourceTree = "<group>"; };
 		9D9D0006000000000000A001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		9D9D0007000000000000A001 /* NineDLink.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NineDLink.h; sourceTree = "<group>"; };
+		9D9D0007000000000000A002 /* NineDLink.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDLink.m; sourceTree = "<group>"; };
+		9D9D0007000000000000A003 /* NineDLinkViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NineDLinkViewController.h; sourceTree = "<group>"; };
+		9D9D0007000000000000A004 /* NineDLinkViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NineDLinkViewController.m; sourceTree = "<group>"; };
+		9D9D0007000000000000A005 /* Ninelink.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = Ninelink.xcframework; path = ninelink/build/Ninelink.xcframework; sourceTree = "<group>"; };
 		9890CF6A203B7EE1006C4B06 /* libxml2.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libxml2.tbd; path = usr/lib/libxml2.tbd; sourceTree = SDKROOT; };
 		A10000202F00000100000001 /* libexpat.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libexpat.a; sourceTree = "<group>"; };
 		A10000232F00000100000001 /* expat.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = expat.h; sourceTree = "<group>"; };
@@ -424,6 +432,7 @@
 				FB4679011A57048000377732 /* CoreFoundation.framework in Frameworks */,
 				A10000022F00000100000001 /* SDL3.xcframework in Frameworks */,
 				98882A062AF60F7000C5A11C /* libavcodec.a in Frameworks */,
+				9D9D0007000000000000B005 /* Ninelink.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -483,6 +492,7 @@
 				98B9CE6C27B2144B00B473C4 /* AVKit.framework */,
 				98181BEC2791281100E43572 /* CoreMotion.framework */,
 				A10000012F00000100000001 /* SDL3.xcframework */,
+				9D9D0007000000000000A005 /* Ninelink.xcframework */,
 				9865DC3B2132922E0005B9B9 /* GameController.framework */,
 				FB1A67E921324DF300507771 /* libxml2.tbd */,
 				FB1A67E421324A1F00507771 /* CoreData.framework */,
@@ -594,6 +604,10 @@
 				9D9D0003000000000000A002 /* NineDFrame.m */,
 				9D9D0005000000000000A001 /* NineDAboutViewController.h */,
 				9D9D0005000000000000A002 /* NineDAboutViewController.m */,
+				9D9D0007000000000000A001 /* NineDLink.h */,
+				9D9D0007000000000000A002 /* NineDLink.m */,
+				9D9D0007000000000000A003 /* NineDLinkViewController.h */,
+				9D9D0007000000000000A004 /* NineDLinkViewController.m */,
 			);
 			path = NineDMobile;
 			sourceTree = "<group>";
@@ -1066,6 +1080,8 @@
 				9D9D0003000000000000B002 /* NineDFrame.m in Sources */,
 				9D9D0004000000000000B002 /* NineDTypingBar.m in Sources */,
 				9D9D0005000000000000B002 /* NineDAboutViewController.m in Sources */,
+				9D9D0007000000000000B002 /* NineDLink.m in Sources */,
+				9D9D0007000000000000B004 /* NineDLinkViewController.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1356,6 +1372,10 @@
 					"$(PROJECT_DIR)/libs/opus/include",
 					"$(PROJECT_DIR)/libs/opus/include/opus",
 				);
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"NINELINK_P0=1",
+				);
 				INFOPLIST_FILE = "Limelight/Limelight-Info.plist";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
 				IPHONEOS_DEPLOYMENT_TARGET = "$(RECOMMENDED_IPHONEOS_DEPLOYMENT_TARGET)";
@@ -1376,6 +1396,12 @@
 					"$(PROJECT_DIR)/libs/libexpat/lib/iOS-Sim",
 				);
 				MARKETING_VERSION = 1.2.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lresolv",
+					"-framework",
+					Security,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = 9D.online.mobile;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE = "";
@@ -1411,6 +1437,10 @@
 					"$(PROJECT_DIR)/libs/opus/include",
 					"$(PROJECT_DIR)/libs/opus/include/opus",
 				);
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"NINELINK_P0=1",
+				);
 				INFOPLIST_FILE = "Limelight/Limelight-Info.plist";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
 				IPHONEOS_DEPLOYMENT_TARGET = "$(RECOMMENDED_IPHONEOS_DEPLOYMENT_TARGET)";
@@ -1431,6 +1461,12 @@
 					"$(PROJECT_DIR)/libs/libexpat/lib/iOS-Sim",
 				);
 				MARKETING_VERSION = 1.2.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lresolv",
+					"-framework",
+					Security,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = 9D.online.mobile;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE = "";

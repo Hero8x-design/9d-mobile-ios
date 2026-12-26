@@ -1,0 +1,165 @@
+# ninelink (P0, not released)
+
+Go module embedding a userspace Tailscale node (`tailscale.com/tsnet`, no
+`VpnService`) in 9D Remote, plus loopback proxies so Moonlight can reach
+Sunshine on the player's PC through the player's own tailnet. Design:
+`9D-build\tools\launcher\MOBILE-TAILSCALE-NHUNG-THIET-KE.md` (sections 4.1, 4.2).
+
+Nothing in the normal app build uses this module: the AAR is written to
+`app\libs\` (gitignored) and only the P0 test build references it.
+
+## P0 test APK ("9D Remote P0", installs next to 9D Remote)
+
+```
+cmd /c "call D:\9D-Mobile\env.cmd && cd /d D:\9D-Mobile\src\moonlight-android && ^
+  gradlew.bat --offline -x setupDeps -Pninelink=true assembleNonRootDebug"
+```
+
+Output: `app\build-p0\outputs\apk\nonRoot\debug\app-nonRoot-debug.apk`
+(package `online.ninedragons.mobile.p0.debug`, ABIs arm64-v8a + x86_64). The
+switch is debug-only (release tasks fail on purpose). It adds `app/src/p0`
+(java, res, manifest) to the debug source set and the AAR as
+`debugImplementation`; without it `app/src/linkstub/java` (no-op `LinkHooks`)
+is compiled instead, so normal builds contain no NineLink/Go code.
+Entry: long-press a PC in the PC list -> "NineLink P0".
+
+## Versions
+
+- Go 1.27.5 (`D:\9D-Mobile\tools\go`, `GOTOOLCHAIN=local`)
+- tailscale.com v1.106.7 (newest stable tag that builds with Go 1.27.5)
+- golang.org/x/mobile v0.0.0-20261210021432-8278c22f72ca (gomobile/gobind)
+- NDK 29.0.14206865, `-androidapi 21` (same as the app's minSdk)
+
+## Build the AAR
+
+```
+cmd /c "call D:\9D-Mobile\env.cmd && cd /d D:\9D-Mobile\src\moonlight-android\ninelink && ^
+  gomobile bind -target=android/arm64,android/amd64 -androidapi 21 ^
+  -tags ts_omit_logtail -trimpath -ldflags=""-s -w"" ^
+  -o D:\9D-Mobile\src\moonlight-android\app\libs\ninelink.aar ."
+```
+
+`-tags ts_omit_logtail` is mandatory (log upload compiled out, see below).
+Add `android/arm` if a 32-bit build is needed. The produced `libgojni.so`
+files have 16 KB-aligned LOAD segments (NDK 29 linker default; check with
+`llvm-readelf -lW`). Java class: `ninelink.Ninelink` (Go `int` = Java
+`long`); `proguard.txt` inside the AAR keeps `go.**` and `ninelink.**`.
+
+## iOS (this copy: `moonlight-ios/ninelink`, branch `p0-ninelink`)
+
+Same module as `moonlight-android/ninelink` plus iOS changes (proxy liveness,
+`proxyAlive`/`restartProxies`/`setDefaultInterface`, `defroute_ios.go`).
+There is no Mac: the framework is built only by GitHub Actions
+(`.github/workflows/9d-ios.yml`, both jobs) with
+
+```
+bash ninelink/build-xcframework.sh      # gomobile bind -target=ios,iossimulator
+  # -iosversion <app IPHONEOS_DEPLOYMENT_TARGET, min 13.0> -tags ts_omit_logtail
+  # -trimpath -ldflags="-s -w" -o ninelink/build/Ninelink.xcframework .
+```
+
+`ninelink/build/` is gitignored. The iOS target "Moonlight" links the static
+framework (Frameworks phase, no embedding), defines `NINELINK_P0=1` and adds
+`-lresolv -framework Security` (Go's net/crypto on darwin). ObjC: `#import
+<Ninelink/Ninelink.h>`, functions `NinelinkStart(...)`, `NinelinkState()`, …
+(Go `int` = `long`, `error` = `NSError**` + `BOOL` result). App side:
+`Limelight/NineDMobile/NineDLink.{h,m}` (serial queue, state dir, foreground
+restart, NWPathMonitor) and `NineDLinkViewController.{h,m}` (P0 screen,
+long-press a PC -> "NineLink P0").
+
+iOS notes:
+
+- `GOOS=ios` also satisfies the `darwin` build constraint: netmon uses the
+  AF_ROUTE socket; `requireInterfaces` stays Android-only (no `setInterfaces`
+  on iOS). `setDefaultInterface(name)` feeds
+  `netmon.UpdateLastKnownDefaultRouteInterface` from `NWPathMonitor`.
+- iOS suspends sockets in the background and may reclaim listening sockets:
+  the accept/read loops mark the proxy dead (`proxyAlive()` = false) instead
+  of spinning, stopping an old proxy is bounded to 2 s, and the app reopens
+  the proxy with `restartProxies()` on every return to the foreground (the
+  stream always ends in the background).
+- tsnet on iOS: `os.Executable` fallback is handled by tsnet; peerapi opens a
+  kernel listener on a high port (non-peers are rejected); portmapper probes
+  may trigger the Local Network prompt (`NSLocalNetworkUsageDescription` is
+  in the Info.plist).
+- State dir: `Application Support/ninelink`, `NSFileProtectionCompleteUntilFirstUserAuthentication`,
+  `NSURLIsExcludedFromBackupKey`.
+- Local checks without a Mac (no package in the graph has cgo files, so a
+  dummy C compiler is enough for vet/compile):
+  `set GOOS=ios&& set GOARCH=arm64&& set CGO_ENABLED=1&& set CC=false-cc&& go vet -tags ts_omit_logtail .`
+
+## Tests
+
+```
+go test .                                   # proxy/NAT table, interfaces, redaction (no network)
+go test -tags ts_omit_logtail .             # + asserts logtail is compiled out
+go test -tags "live ts_omit_logtail" -run Live .   # talks to Tailscale control, no login,
+                                            # in-memory ephemeral state, never prints the AuthURL
+```
+
+## API (all functions in `ninelink.Ninelink`)
+
+| Function | Notes |
+|---|---|
+| `start(stateDir, hostname)` | Non-blocking (waits only while a stopped node is still shutting down, up to ~5 s). On Android fails until `setInterfaces` was called. After `StartFailed` a new `start` closes the failed node and starts a new one. `stateDir` = app private dir (e.g. `filesDir/ninelink`). tsnet starts an interactive login by itself when not logged in, so only call it when the player asked to log in or is already logged in. |
+| `state()` | ipn state (`NoState`, `NeedsLogin`, `NeedsMachineAuth`, `Stopped`, `Starting`, `Running`) or `NotStarted` / `Initializing` / `StartFailed` / `Unknown`. |
+| `authURL()` | Login URL while `NeedsLogin`, else `""`. Open in the system browser; never log or store it. (The P0 screen also shows it as selectable text + QR, FLAG_SECURE, only while NeedsLogin, so the login can be finished on another device.) |
+| `self()` | JSON `{loginName, displayName, tailnet, ips[], userID, hostName, dnsName, keyExpiry}`; `{}` if not logged in. |
+| `peers()` | JSON `[{hostName, dnsName, ips[], online, os, userID, loginName, sharee, expired, keyExpiry}]`. |
+| `logout()` | Logs out, stops, deletes `stateDir/tailscaled*`. If the node is not running (StartFailed/stopped) it still stops it and deletes the local state of the last `start`, but returns an error saying control was not told. Never wipes a node started meanwhile. |
+| `stop()` | Stops proxies and node; login state kept. |
+| `setInterfaces(json)` | Interface list for Android 11+ (netlink blocked). Format below. Call before `start` and on every network change. |
+| `rebind()` | Network changed: injects a netmon link-change event (magicsock rebinds). |
+| `startProxy(listenIP, peerIP, basePort)` | `listenIP` must be loopback. TCP base-5, base, base+21; UDP base+9, +10, +11. Never base+1 (Sunshine web UI) or the mic port. All ports or none. |
+| `stopProxy()` | Closes all proxies. |
+| `pathInfo(peerIP)` | Disco ping, ≤ ~3 s: JSON `{direct, endpoint, derpRegion, latencyMs, error}`; `latencyMs = -1` and last known path on failure. |
+| `proxyAlive()` | `false` when no proxy is open or one of its listeners/sockets died (e.g. reclaimed by iOS while suspended). |
+| `restartProxies()` | Closes and reopens every open proxy with the same addresses (node must be `Running`). Error if there is nothing to restart. |
+| `setDefaultInterface(name)` | iOS: name of the default path's interface (`en0`, `pdp_ip0`, …) for netmon; no-op on other systems. Call `rebind()` after a change. |
+| `logs()` | In-memory log ring, URLs/keys/long tokens redacted. |
+| `buildInfo()` | JSON `{tailscaleVersion, logtailCompiledIn, noLogsNoSupport}`. |
+
+`state`, `self`, `peers`, `pathInfo`, `logout`, `startProxy` can block for
+seconds: call them off the UI thread.
+
+### `setInterfaces` format
+
+```json
+{
+  "defaultRoute": "wlan0",
+  "gateway": "192.168.1.1",
+  "interfaces": [
+    {"name": "wlan0", "index": 30, "mtu": 1500, "up": true, "loopback": false,
+     "pointToPoint": false, "multicast": true, "broadcast": true,
+     "addrs": ["192.168.1.23/24", "fe80::1c2d:3eff:fe4f:5a6b%wlan0/64"]}
+  ]
+}
+```
+
+Java builds it from `NetworkInterface.getNetworkInterfaces()`
+(`getInterfaceAddresses()` gives address + prefix length) and the active
+network's `LinkProperties` (`getInterfaceName()`, default route gateway).
+It feeds `netmon.RegisterInterfaceGetter` and, on Android,
+`netmon.UpdateLastKnownDefaultRouteInterface/Gateway`.
+
+## Privacy / safety
+
+- **No log upload** (0 connections to `log.tailscale.com`): build tag
+  `ts_omit_logtail` makes `buildfeatures.HasLogTail` false so
+  `tsnet.Server.startLogger` returns before creating a logtail logger or its
+  files (tsnet/tsnet.go:1136-1139); `envknob.SetNoLogsNoSupport()` makes the
+  logtail transport a no-op and blocks network flow logs; `logtail.Disable()`
+  as a third layer. Verified on the host: no `tailscaled.log.conf` /
+  `tailscaled.log*.txt` are created. Packet capture on a phone is still a P0
+  test item.
+- **No AuthURL in logcat**: tsnet `Logf`/`UserLogf` and the Go `log` package
+  (which gomobile routes to logcat) all write to an in-memory ring with
+  redaction. Panics/`println` to fd 2 still reach logcat (no secrets expected).
+- **No traffic to the real 100.64.0.0/10**: the proxy never uses
+  `tsnet.Server.Dial` (falls back to the system dialer for non-peers). Every
+  new TCP connection / UDP source checks that the destination is a Tailscale
+  IP of a peer in the current netmap with state `Running`, then dials through
+  the userspace netstack only.
+- UDP: one upstream flow per local source address (NAT table), 60 s idle
+  expiry, max 32 flows per port, ICMP-unreachable errors
+  (ECONNREFUSED/WSAECONNRESET) ignored.

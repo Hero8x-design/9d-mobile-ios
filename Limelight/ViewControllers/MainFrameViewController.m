@@ -40,6 +40,10 @@
 #import "NineDQrPayload.h"
 #import "NineDQrScannerViewController.h"
 #import "NineDFrame.h"
+#if TARGET_OS_IOS && defined(NINELINK_P0)
+#import "NineDLink.h"
+#import "NineDLinkViewController.h"
+#endif
 
 // 9D Mobile: QR pairing gives up after this long (like the Android app)
 static const NSTimeInterval NINED_QR_PAIR_TIMEOUT_SEC = 150;
@@ -637,6 +641,20 @@ static NSMutableSet* hostList;
                 }
                 // Only pair when this was the result of explicit user action
                 else if (view != nil) {
+#if TARGET_OS_IOS && defined(NINELINK_P0)
+                    // 9D Remote P0 (design 6.1): never pair through the NineLink tunnel;
+                    // pair at home on the PC's Wi-Fi
+                    if ([NineDLink isTunnelAddress:host.activeAddress]) {
+                        Log(LOG_I, @"NineLink: refusing to pair %@ through the tunnel", host.name);
+                        dispatch_async(dispatch_get_main_queue(), ^{
+                            [self hideLoadingFrame:^{
+                                [self showHostSelectionView];
+                                [self nineDShowLockMessage:[NineDLink text:@"pair_blocked"]];
+                            }];
+                        });
+                        return;
+                    }
+#endif
 #if TARGET_OS_IOS
                     // 9D Mobile: pairing only with the PIN of the 9D launcher's QR code
                     if (presetPin == nil) {
@@ -828,6 +846,12 @@ static NSMutableSet* hostList;
         }]];
 #endif
     }
+#endif
+#if TARGET_OS_IOS && defined(NINELINK_P0)
+    // 9D Remote P0: the NineLink P0 test screen (embedded Tailscale), for any PC state
+    [longClickAlert addAction:[UIAlertAction actionWithTitle:[NineDLink text:@"menu"] style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+        [NineDLinkViewController presentFrom:[self activeViewController]];
+    }]];
 #endif
     [longClickAlert addAction:[UIAlertAction actionWithTitle:NINED_TEXT(@"host_remove", @"Remove Host") style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
         [self->_discMan removeHostFromDiscovery:host];

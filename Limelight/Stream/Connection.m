@@ -8,6 +8,9 @@
 
 #import "Connection.h"
 #import "Utils.h"
+#if TARGET_OS_IOS && defined(NINELINK_P0)
+#import "NineDLink.h"
+#endif
 
 #import <VideoToolbox/VideoToolbox.h>
 
@@ -449,7 +452,17 @@ void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t
     // need to check for that here.
     _streamConfig.encryptionFlags = ENCFLG_ALL;
     
-    if ([Utils isActiveNetworkVPN]) {
+    BOOL nineLinkTunnel = NO;
+#if TARGET_OS_IOS && defined(NINELINK_P0)
+    // 9D Remote P0: through the NineLink tunnel (loopback proxy into the tailnet, MTU 1280)
+    // always stream as remote with 1024-byte packets, like a VPN (common-c's AUTO would
+    // call 127.0.0.1 local and use 1392-byte packets that do not fit the tunnel)
+    nineLinkTunnel = [NineDLink isTunnelAddress:config.host];
+    if (nineLinkTunnel) {
+        Log(LOG_I, @"NineLink: streaming through the tunnel (remote mode, 1024-byte packets)");
+    }
+#endif
+    if ([Utils isActiveNetworkVPN] || nineLinkTunnel) {
         // Force remote streaming mode when a VPN is connected
         _streamConfig.streamingRemotely = STREAM_CFG_REMOTE;
         _streamConfig.packetSize = 1024;
