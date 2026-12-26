@@ -582,7 +582,14 @@ static NSMutableSet* hostList;
     // should hit most. Check for a valid view because we don't want to hit the fast
     // path after coming back from streaming, since we need to fetch serverinfo too
     // so that our active game data is correct.
-    if (host.state == StateOnline && host.pairState == PairStatePaired && host.appList.count > 0 && view != nil) {
+    BOOL tunnelOpening = NO;
+#if TARGET_OS_IOS && defined(NINED_LINK)
+    // 9D Remote "Play away from home": the tunnel is being opened again (back from the
+    // background), so the cached list would only lead to a failed connection: take the path
+    // with the loading frame, which waits for the tunnel
+    tunnelOpening = [NineDLink isLoopbackAddress:host.activeAddress] && [NineDLink isProxyOpening];
+#endif
+    if (host.state == StateOnline && host.pairState == PairStatePaired && host.appList.count > 0 && view != nil && !tunnelOpening) {
         [self alreadyPaired];
         return;
     }

@@ -383,6 +383,7 @@ static const int bitrateTable[] = {
     [self updateResolutionDisplayViewText];
 #if TARGET_OS_IOS
     [self localizeNineDStoryboardTexts];
+    [self hideNineDStreamSizeSettings];
     [self addNineDKeysSetting];
 #endif
 }
@@ -421,6 +422,44 @@ static const int bitrateTable[] = {
     [self localizeNineDSegments:self.hdrSelector fullKey:nil];
     [self localizeNineDSegments:self.framePacingSelector fullKey:nil];
     [self localizeNineDSegments:self.statsOverlaySelector fullKey:nil];
+}
+
+// 9D Mobile: Resolution, Frame Rate and Bitrate have no effect in this app: the game frame
+// chosen before each launch sets all three (MainFrameViewController prepareToStreamApp).
+// They are the top of the storyboard, down to the bitrate slider: hide them and move the
+// other settings up. The hidden controls keep the stored values.
+- (void) hideNineDStreamSizeSettings {
+    UIView *container = self.scrollView != nil ? self.scrollView : self.view;
+    if (self.bitrateSlider == nil || self.bitrateSlider.superview != container) {
+        return;
+    }
+    CGFloat lastY = CGRectGetMinY(self.bitrateSlider.frame);
+    CGFloat top = CGFLOAT_MAX;
+    CGFloat nextTop = CGFLOAT_MAX;
+    NSMutableArray<UIView *> *below = [NSMutableArray array];
+    for (UIView *view in container.subviews) {
+        if (view != self.resolutionDisplayView &&
+            ![view isKindOfClass:[UILabel class]] &&
+            ![view isKindOfClass:[UISegmentedControl class]] &&
+            ![view isKindOfClass:[UISlider class]]) {
+            continue; // scroll indicators
+        }
+        CGFloat y = CGRectGetMinY(view.frame);
+        if (y <= lastY) {
+            top = MIN(top, y);
+            view.hidden = YES;
+        }
+        else {
+            nextTop = MIN(nextTop, y);
+            [below addObject:view];
+        }
+    }
+    if (below.count == 0) {
+        return;
+    }
+    for (UIView *view in below) {
+        view.frame = CGRectOffset(view.frame, 0, top - nextTop);
+    }
 }
 
 - (void) localizeNineDLabelsIn:(UIView *)view keys:(NSDictionary<NSString *, NSString *> *)keys {

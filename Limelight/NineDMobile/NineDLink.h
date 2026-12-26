@@ -35,6 +35,13 @@ FOUNDATION_EXPORT const unsigned short NineDLinkDefaultBasePort;
 // Called on the main queue; error (player-readable) is nil on success
 typedef void (^NineDLinkResult)(NSString *_Nullable error);
 
+// Who answers at the other end of the open proxy (see NineDLink checkPc:)
+typedef NS_ENUM(NSInteger, NineDLinkPcCheck) {
+    NineDLinkPcNoAnswer,    // no streaming software (Sunshine) answered
+    NineDLinkPcNotPaired,   // it answered, but that PC is not paired with this app
+    NineDLinkPcReady,       // a PC paired with this app answered
+};
+
 // One status snapshot (see NineDLink fetchStatus:)
 @interface NineDLinkStatus : NSObject
 // ipn state (NoState, NeedsLogin, NeedsMachineAuth, Stopped, Starting, Running) or
@@ -73,10 +80,7 @@ typedef void (^NineDLinkResult)(NSString *_Nullable error);
 + (BOOL)isProxyOpening;
 // "127.0.0.1:<base port>" while the proxy runs, else nil
 + (nullable NSString *)tunnelAddress;
-// YES when addressPort ("a.b.c.d" or "a.b.c.d:port") is the proxy's address while the
-// proxy runs (the stream / discovery go through it)
-+ (BOOL)isTunnelAddress:(nullable NSString *)addressPort;
-// YES for any 127.0.0.0/8 address(:port)
+// YES for any 127.0.0.0/8 address(:port): on iOS that can only be the proxy, running or not
 + (BOOL)isLoopbackAddress:(nullable NSString *)addressPort;
 // Why the proxy could not be opened (player-readable), or nil
 + (nullable NSString *)lastProxyError;
@@ -106,6 +110,8 @@ typedef void (^NineDLinkResult)(NSString *_Nullable error);
 // Disco ping of the proxy's PC (up to ~3 s): JSON {direct, endpoint, derpRegion,
 // latencyMs, error}; nil when the proxy is not running
 + (void)fetchPathInfo:(void (^)(NSString *_Nullable json))reply;
+// Asks the PC through the open proxy for its serverinfo (up to ~2 s, background queue)
++ (void)checkPc:(void (^)(NineDLinkPcCheck result))reply;
 // The Go log ring (URLs, keys, long tokens redacted)
 + (void)fetchLogs:(void (^)(NSString *logs))reply;
 // JSON {tailscaleVersion, logtailCompiledIn, noLogsNoSupport}

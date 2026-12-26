@@ -97,6 +97,13 @@ static BOOL NineDBool(id value) {
     BOOL _statusInFlight;
     BOOL _pathInFlight;
     BOOL _appInactive;
+
+    // Who answers through the open connection ("Ready" only for a paired PC)
+    NSString *_checkKey;             // chosen PC + address the result below is about
+    BOOL _checkKnown;
+    NineDLinkPcCheck _check;
+    int _checkMisses;                // unanswered checks in a row
+    BOOL _checkInFlight;
     __weak SFSafariViewController *_safari;
 }
 
@@ -180,6 +187,7 @@ static BOOL NineDBool(id value) {
     }];
     _pathTimer = [NSTimer scheduledTimerWithTimeInterval:NINED_LINK_PATH_PERIOD repeats:YES block:^(NSTimer *timer) {
         [weakSelf pollPath];
+        [weakSelf pollCheck];
     }];
     [self pollStatus];
     [self pollPath];
@@ -289,6 +297,42 @@ static BOOL NineDBool(id value) {
     }];
 }
 
+// Asks the PC itself. One unanswered request does not count (the first one through a new
+// connection may time out).
+- (void)pollCheck {
+    NSString *address = [NineDLink tunnelAddress];
+    NSString *key = address != nil ? [NSString stringWithFormat:@"%@ %@", [NineDLink chosenPcId], address] : nil;
+    if (key == nil || ![key isEqualToString:_checkKey]) {
+        _checkKey = key;
+        _checkKnown = NO;
+        _checkMisses = 0;
+    }
+    if (key == nil || _checkInFlight) {
+        return;
+    }
+    _checkInFlight = YES;
+    __weak NineDLinkViewController *weakSelf = self;
+    [NineDLink checkPc:^(NineDLinkPcCheck result) {
+        NineDLinkViewController *strongSelf = weakSelf;
+        if (strongSelf == nil) {
+            return;
+        }
+        strongSelf->_checkInFlight = NO;
+        if (![key isEqualToString:strongSelf->_checkKey]) {
+            return; // another PC was chosen meanwhile
+        }
+        if (result == NineDLinkPcNoAnswer && ++strongSelf->_checkMisses < 2) {
+            return;
+        }
+        if (result != NineDLinkPcNoAnswer) {
+            strongSelf->_checkMisses = 0;
+        }
+        strongSelf->_check = result;
+        strongSelf->_checkKnown = YES;
+        [strongSelf refreshUi];
+    }];
+}
+
 // ---- UI updates (main thread) ----
 
 - (BOOL)isOn {
@@ -313,6 +357,9 @@ static BOOL NineDBool(id value) {
     _accountLabel.hidden = account.length == 0;
 
     [self showPeers:status.peersJson ?: @"[]"];
+    if (!_checkKnown) {
+        [self pollCheck]; // the first answer soon, later ones with the path
+    }
     [self refreshUi];
 
     if ([self isLoggedIn] || ![self isOn]) {
@@ -404,8 +451,18 @@ static BOOL NineDBool(id value) {
         }
     }
     if ([NineDLink isProxyRunning]) {
-        *ready = YES;
-        return [NSString stringWithFormat:NLText(@"st_pc_ready"), name];
+        if (!_checkKnown) {
+            return [NSString stringWithFormat:NLText(@"st_pc_opening"), name];
+        }
+        *ready = _check == NineDLinkPcReady;
+        NSString *key = @"st_pc_no_answer";
+        if (_check == NineDLinkPcReady) {
+            key = @"st_pc_ready";
+        }
+        else if (_check == NineDLinkPcNotPaired) {
+            key = @"st_pc_not_paired";
+        }
+        return [NSString stringWithFormat:NLText(key), name];
     }
     NSString *error = [NineDLink lastProxyError];
     if (error.length > 0 && ![NineDLink isProxyOpening]) {
@@ -451,8 +508,9 @@ static BOOL NineDBool(id value) {
     return s;
 }
 
-// PCs that can be chosen: not phones, tablets or TVs, and not devices of people this
-// account only shares something with
+// PCs that can be chosen: only Windows (the game and the 9D launcher run nowhere else; an
+// empty system name is kept, Tailscale may not know it yet), and not devices of people
+// this account only shares something with
 - (NSArray<NineDLinkPc *> *)pcsFrom:(NSString *)peersJson {
     NSMutableArray<NineDLinkPc *> *pcs = [NSMutableArray array];
     NSArray *peers = NineDJson(peersJson);
@@ -464,7 +522,7 @@ static BOOL NineDBool(id value) {
             continue;
         }
         NSString *os = NineDString(p[@"os"]).lowercaseString;
-        if ([os isEqualToString:@"ios"] || [os isEqualToString:@"android"] || [os isEqualToString:@"tvos"]) {
+        if (os.length > 0 && ![os isEqualToString:@"windows"]) {
             continue;
         }
         NineDLinkPc *pc = [[NineDLinkPc alloc] init];
@@ -543,6 +601,8 @@ static BOOL NineDBool(id value) {
 - (void)showBuildInfo:(NSString *)json {
     NSDictionary *o = NineDJson(json);
     NSString *version = [o isKindOfClass:[NSDictionary class]] ? NineDString(o[@"tailscaleVersion"]) : @"";
+    // "1.2.3", without a build suffix
+    version = [version componentsSeparatedByString:@"-"].firstObject ?: @"";
     _buildLabel.text = version.length > 0 ? [NSString stringWithFormat:NLText(@"build"), version] : @"";
 }
 
@@ -673,6 +733,9 @@ static BOOL NineDBool(id value) {
     }
     NineDLinkPc *pc = _pcs[(NSUInteger)sender.tag];
     [NineDLink choosePcWithId:pc.pcId name:pc.name];
+    _checkKey = nil;
+    _checkKnown = NO;
+    _checkMisses = 0;
     _pathLabel.hidden = YES;
     [self pollStatus]; // redraws the check mark
 }
@@ -770,6 +833,12 @@ static BOOL NineDBool(id value) {
     [stack addArrangedSubview:pairFirst];
     [stack setCustomSpacing:20 afterView:pairFirst];
 
+    // What Tailscale receives, right above the switch and the login button that start it
+    UILabel *dataNotice = [self labelWithText:NLText(@"data_notice") size:14 color:normal];
+    [stack addArrangedSubview:dataNotice];
+    [stack setCustomSpacing:0 afterView:dataNotice];
+    [stack addArrangedSubview:[self linkWithTitle:NLText(@"ts_privacy") action:@selector(privacyTapped)]];
+
     // On / off
     UIStackView *row = [[UIStackView alloc] init];
     row.axis = UILayoutConstraintAxisHorizontal;
@@ -852,7 +921,6 @@ static BOOL NineDBool(id value) {
                                              size:13 color:dim]];
     [stack addArrangedSubview:[self linkWithTitle:NLText(@"get_ts") action:@selector(downloadTapped)]];
     [stack addArrangedSubview:[self linkWithTitle:NLText(@"ts_terms") action:@selector(termsTapped)]];
-    [stack addArrangedSubview:[self linkWithTitle:NLText(@"ts_privacy") action:@selector(privacyTapped)]];
 
     // Advanced (closed)
     _advancedButton = [self linkWithTitle:@"" action:@selector(advancedTapped)];

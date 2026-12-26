@@ -21,6 +21,12 @@
 }
 
 static const float POLL_RATE = 2.0f; // Poll every 2 seconds
+#if TARGET_OS_IOS && defined(NINED_LINK)
+// Longest wait in one pass for the "Play away from home" tunnel that is still being opened
+static const NSTimeInterval TUNNEL_OPEN_WAIT = 10.0;
+// The first request through a new tunnel also sets up the path to the PC and may time out
+static const int TUNNEL_FIRST_TRIES = 3;
+#endif
 
 - (id) initWithHost:(TemporaryHost*)host {
     self = [super init];
@@ -115,41 +121,8 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
                 return;
             }
             
-            ServerInfoResponse* serverInfoResp = [self requestInfoAtAddress:address cert:_host.serverCert];
-            receivedResponse = [self checkResponse:serverInfoResp];
+            receivedResponse = [self tryAddress:address];
             if (receivedResponse) {
-#if TARGET_OS_IOS && defined(NINED_LINK)
-                NSString *savedLocal = _host.localAddress;
-                NSString *savedExternal = _host.externalAddress;
-                NSString *savedAddress = _host.address;
-                NSString *savedIpv6 = _host.ipv6Address;
-#endif
-                _host.activeAddress = address;
-                [serverInfoResp populateHost:_host];
-#if TARGET_OS_IOS && defined(NINED_LINK)
-                // 9D Remote: an answer through the tunnel must never make 127.0.0.1 a
-                // stored address of the PC (populateHost already ignores a 127.x or
-                // 100.64/10 LocalIP; this also covers any other field)
-                if ([NineDLink isLoopbackAddress:address]) {
-                    if ([NineDLink isLoopbackAddress:_host.localAddress]) {
-                        _host.localAddress = savedLocal;
-                    }
-                    if ([NineDLink isLoopbackAddress:_host.externalAddress]) {
-                        _host.externalAddress = savedExternal;
-                    }
-                    if ([NineDLink isLoopbackAddress:_host.address]) {
-                        _host.address = savedAddress;
-                    }
-                    if ([NineDLink isLoopbackAddress:_host.ipv6Address]) {
-                        _host.ipv6Address = savedIpv6;
-                    }
-                    Log(LOG_D, @"%@ answered through the away-from-home tunnel", _host.name);
-                }
-#endif
-
-                // Update the database using the response
-                DataManager *dataManager = [[DataManager alloc] init];
-                [dataManager updateHost:_host];
                 break;
             }
         }
@@ -160,11 +133,98 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
         }
     }
 
+#if TARGET_OS_IOS && defined(NINED_LINK)
+    if (!receivedResponse) {
+        receivedResponse = [self tryTunnelAfterOpening:addresses];
+        if (!receivedResponse && self.cancelled) {
+            return; // not finished, as above
+        }
+    }
+#endif
+
     _host.state = receivedResponse ? StateOnline : StateOffline;
     if (receivedResponse) {
         Log(LOG_D, @"Received response from: %@\n{\n\t address:%@ \n\t localAddress:%@ \n\t externalAddress:%@ \n\t ipv6Address:%@ \n\t uuid:%@ \n\t mac:%@ \n\t pairState:%d \n\t online:%d \n\t activeAddress:%@ \n}", _host.name, _host.address, _host.localAddress, _host.externalAddress, _host.ipv6Address, _host.uuid, _host.mac, _host.pairState, _host.state, _host.activeAddress);
     }
 }
+
+// Asks one address for its serverinfo. YES when this PC answered there; the host and its
+// database record are then updated.
+- (BOOL) tryAddress:(NSString*)address {
+    ServerInfoResponse* serverInfoResp = [self requestInfoAtAddress:address cert:_host.serverCert];
+    if (![self checkResponse:serverInfoResp]) {
+        return NO;
+    }
+#if TARGET_OS_IOS && defined(NINED_LINK)
+    NSString *savedLocal = _host.localAddress;
+    NSString *savedExternal = _host.externalAddress;
+    NSString *savedAddress = _host.address;
+    NSString *savedIpv6 = _host.ipv6Address;
+#endif
+    _host.activeAddress = address;
+    [serverInfoResp populateHost:_host];
+#if TARGET_OS_IOS && defined(NINED_LINK)
+    // 9D Remote: an answer through the tunnel must never make 127.0.0.1 a
+    // stored address of the PC (populateHost already ignores a 127.x or
+    // 100.64/10 LocalIP; this also covers any other field)
+    if ([NineDLink isLoopbackAddress:address]) {
+        if ([NineDLink isLoopbackAddress:_host.localAddress]) {
+            _host.localAddress = savedLocal;
+        }
+        if ([NineDLink isLoopbackAddress:_host.externalAddress]) {
+            _host.externalAddress = savedExternal;
+        }
+        if ([NineDLink isLoopbackAddress:_host.address]) {
+            _host.address = savedAddress;
+        }
+        if ([NineDLink isLoopbackAddress:_host.ipv6Address]) {
+            _host.ipv6Address = savedIpv6;
+        }
+        Log(LOG_D, @"%@ answered through the away-from-home tunnel", _host.name);
+    }
+#endif
+
+    // Update the database using the response
+    DataManager *dataManager = [[DataManager alloc] init];
+    [dataManager updateHost:_host];
+    return YES;
+}
+
+#if TARGET_OS_IOS && defined(NINED_LINK)
+// 9D Remote "Play away from home": every other address failed. After a launch or a return to
+// the foreground the tunnel needs a few seconds to open, longer than it takes the LAN
+// addresses to fail, and it was not in this pass's address list then. Wait for it (up to
+// TUNNEL_OPEN_WAIT) instead of showing the PC as offline, which would also cancel the
+// automatic start of the game. A PC already shown as offline is simply polled again.
+- (BOOL) tryTunnelAfterOpening:(NSArray*)triedAddresses {
+    if (_host.uuid.length == 0) {
+        return NO;
+    }
+    BOOL mayWait = _host.state != StateOffline;
+    BOOL waited = NO;
+    NSTimeInterval deadline = [NSProcessInfo processInfo].systemUptime + TUNNEL_OPEN_WAIT;
+    NSString *tunnel = nil;
+    while (!self.cancelled) {
+        tunnel = [NineDLink tunnelAddress];
+        if (tunnel != nil || !mayWait || ![NineDLink isProxyOpening] ||
+            [NSProcessInfo processInfo].systemUptime >= deadline) {
+            break;
+        }
+        waited = YES;
+        [NSThread sleepForTimeInterval:0.2];
+    }
+    if (tunnel == nil || (!waited && [triedAddresses containsObject:tunnel])) {
+        return NO;
+    }
+    for (int i = 0; i < TUNNEL_FIRST_TRIES && !self.cancelled; i++) {
+        if ([self tryAddress:tunnel]) {
+            Log(LOG_I, @"%@ found through the tunnel after it opened", _host.name);
+            return YES;
+        }
+    }
+    return NO;
+}
+#endif
 
 - (ServerInfoResponse*) requestInfoAtAddress:(NSString*)address cert:(NSData*)cert {
     // Use the placeholder UID for initial discovery, then switch to the real

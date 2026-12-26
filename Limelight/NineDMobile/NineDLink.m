@@ -15,6 +15,11 @@
 #import <sys/utsname.h>
 #import <Ninelink/Ninelink.h>
 
+#import "DataManager.h"
+#import "HttpManager.h"
+#import "HttpRequest.h"
+#import "ServerInfoResponse.h"
+#import "TemporaryHost.h"
 #import "Utils.h"
 
 NSString *const NineDLinkListenIP = @"127.0.0.1";
@@ -34,6 +39,9 @@ static const int64_t NINED_LINK_NET_DEBOUNCE_NS = 500 * NSEC_PER_MSEC;
 static const int NINED_LINK_OPEN_RETRIES = 60;
 // Running, but the PC is not in the device list yet or the proxy does not open
 static const int NINED_LINK_OPEN_MISSES = 8;
+// Still logged out after this many tries: only a login on the screen helps, and the screen's
+// status poll opens the proxy then
+static const int NINED_LINK_LOGIN_TRIES = 5;
 // The screen's status poll tries again this long after a failed attempt
 static const NSTimeInterval NINED_LINK_RETRY_AFTER = 10.0;
 
@@ -103,7 +111,10 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsEnglish(void) {
         @"st_pc_opening": @"Connecting to %@…",
         @"st_pc_ready": @"Ready: %@. Go back and start the game as usual.",
         @"st_pc_offline": @"%@ is not online in Tailscale. Turn the PC on and check that its Tailscale app is logged in.",
+        @"st_pc_not_paired": @"%@ answers, but it is not paired with 9D Remote yet. Pair it once at home, on the same Wi-Fi: \"Scan QR\" on the PC list.",
+        @"st_pc_no_answer": @"%@ is in your Tailscale account, but the streaming software on it (Sunshine) does not answer. On the PC, open the 9D launcher and press \"Play on your phone\".",
         @"st_pc_error": @"Cannot connect to %@. %@",
+        @"data_notice": @"When you turn this on, Tailscale Inc. (another company) receives: your Tailscale account details (such as name and email), this device's name, model and iOS version, its IP addresses and connection data. Tailscale needs them to connect this device to your PC. While this is off, nothing is sent.",
         @"step_login": @"Step 2: log in to Tailscale",
         @"login": @"Log in to Tailscale",
         @"login_on": @"Turn on and log in to Tailscale",
@@ -122,13 +133,13 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsEnglish(void) {
         @"ok": @"OK",
         @"step_pc": @"Step 3: choose your PC",
         @"peers_login_first": @"Your PCs are listed here after you log in.",
-        @"peers_none": @"No PC found in this Tailscale account. Install the Tailscale app on the PC and log in there with the same account.",
+        @"peers_none": @"No Windows PC found in this Tailscale account. Install the Tailscale app on the PC and log in there with the same account.",
         @"online": @"online",
         @"offline": @"offline",
         @"key_expired": @"login expired, log in again on the PC",
         @"path_direct": @"Connection: direct, %@ ms",
         @"path_relay": @"Connection: through a Tailscale relay (may be slower), %@ ms",
-        @"about_ts": @"Tailscale is a separate service by Tailscale Inc., with its own account, terms and privacy policy. 9D Remote is not affiliated with Tailscale Inc. and never sees your Tailscale password.\n\nWhile this is on, this device is in your Tailscale account as \"%@\". The game picture, sound and your key presses go between your PC and this device only, encrypted by Tailscale.",
+        @"about_ts": @"Tailscale is a separate service by Tailscale Inc., with its own account, terms and privacy policy. 9D Remote is not affiliated with Tailscale Inc. and never sees your Tailscale password.\n\nWhile this is on, this device is in your Tailscale account as \"%@\". When you play through it, the picture, sound and your key presses are encrypted all the way between your PC and this device. If the two cannot connect directly, the encrypted data goes through a Tailscale relay, which cannot read it.",
         @"get_ts": @"Get Tailscale for the PC",
         @"ts_terms": @"Tailscale terms",
         @"ts_privacy": @"Tailscale privacy policy",
@@ -138,7 +149,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsEnglish(void) {
         @"logs": @"Technical log",
         @"logs_note": @"Kept only in memory on this device, never sent.",
         @"build": @"Tailscale client %@",
-        @"pair_blocked": @"This PC has to be paired at home, on the same Wi-Fi as the PC. It cannot be paired from outside.",
+        @"pair_blocked": @"This PC is not paired yet, and \"Play away from home\" cannot pair a PC. Pair it at home, on the same Wi-Fi as the PC.",
         @"err_not_found": @"This PC is no longer in your Tailscale account.",
         @"err_timeout": @"Tailscale does not answer. Check the internet connection.",
         @"err_login": @"Log in to Tailscale again.",
@@ -165,7 +176,10 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
         @"st_pc_opening": @"Đang nối tới %@…",
         @"st_pc_ready": @"Đã sẵn sàng: %@. Quay lại và vào game như bình thường.",
         @"st_pc_offline": @"%@ không trực tuyến trên Tailscale. Hãy mở PC và kiểm tra app Tailscale trên PC đã đăng nhập.",
+        @"st_pc_not_paired": @"%@ có trả lời nhưng chưa được ghép với 9D Remote. Hãy ghép một lần ở nhà, cùng Wi-Fi: nút \"Quét QR\" ở danh sách PC.",
+        @"st_pc_no_answer": @"%@ có trong tài khoản Tailscale của bạn nhưng phần mềm phát hình trên đó (Sunshine) không trả lời. Trên PC, hãy mở launcher 9D và bấm \"Chơi trên điện thoại\".",
         @"st_pc_error": @"Không nối được tới %@. %@",
+        @"data_notice": @"Khi bạn bật tính năng này, Tailscale Inc. (một công ty khác) nhận được: thông tin tài khoản Tailscale của bạn (như tên, email), tên, đời máy và phiên bản iOS của máy này, địa chỉ IP và dữ liệu kết nối. Tailscale cần các thông tin đó để nối máy này với PC của bạn. Khi tắt thì không gửi gì.",
         @"step_login": @"Bước 2: đăng nhập Tailscale",
         @"login": @"Đăng nhập Tailscale",
         @"login_on": @"Bật và đăng nhập Tailscale",
@@ -184,13 +198,13 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
         @"ok": @"OK",
         @"step_pc": @"Bước 3: chọn PC của bạn",
         @"peers_login_first": @"Đăng nhập xong, PC của bạn sẽ hiện ở đây.",
-        @"peers_none": @"Không thấy PC nào trong tài khoản Tailscale này. Hãy cài app Tailscale trên PC và đăng nhập cùng tài khoản.",
+        @"peers_none": @"Không thấy PC Windows nào trong tài khoản Tailscale này. Hãy cài app Tailscale trên PC và đăng nhập cùng tài khoản.",
         @"online": @"trực tuyến",
         @"offline": @"ngoại tuyến",
         @"key_expired": @"hết hạn đăng nhập, hãy đăng nhập lại trên PC",
         @"path_direct": @"Kết nối: trực tiếp, %@ ms",
         @"path_relay": @"Kết nối: qua máy chuyển tiếp của Tailscale (có thể chậm hơn), %@ ms",
-        @"about_ts": @"Tailscale là dịch vụ riêng của Tailscale Inc., có tài khoản, điều khoản và chính sách quyền riêng tư riêng. 9D Remote không liên kết với Tailscale Inc. và không bao giờ thấy mật khẩu Tailscale của bạn.\n\nKhi bật, máy này nằm trong tài khoản Tailscale của bạn với tên \"%@\". Hình, tiếng của game và phím bạn bấm chỉ đi giữa PC của bạn và máy này, được Tailscale mã hóa.",
+        @"about_ts": @"Tailscale là dịch vụ riêng của Tailscale Inc., có tài khoản, điều khoản và chính sách quyền riêng tư riêng. 9D Remote không liên kết với Tailscale Inc. và không bao giờ thấy mật khẩu Tailscale của bạn.\n\nKhi bật, máy này nằm trong tài khoản Tailscale của bạn với tên \"%@\". Khi bạn chơi qua tính năng này, hình, tiếng và phím bạn bấm được mã hóa suốt đường giữa PC của bạn và máy này. Nếu hai máy không nối thẳng được với nhau, dữ liệu đã mã hóa đi qua máy chuyển tiếp của Tailscale; máy đó không đọc được.",
         @"get_ts": @"Tải Tailscale cho PC",
         @"ts_terms": @"Điều khoản của Tailscale",
         @"ts_privacy": @"Chính sách quyền riêng tư của Tailscale",
@@ -200,7 +214,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
         @"logs": @"Nhật ký kỹ thuật",
         @"logs_note": @"Chỉ nằm trong bộ nhớ của máy này, không gửi đi đâu.",
         @"build": @"Bản Tailscale trong app: %@",
-        @"pair_blocked": @"PC này phải được ghép ở nhà, cùng Wi-Fi với PC. Không ghép được từ bên ngoài.",
+        @"pair_blocked": @"PC này chưa được ghép, và \"Chơi ngoài nhà\" không ghép được PC. Hãy ghép ở nhà, cùng Wi-Fi với PC.",
         @"err_not_found": @"PC này không còn trong tài khoản Tailscale của bạn.",
         @"err_timeout": @"Tailscale không trả lời. Hãy kiểm tra mạng.",
         @"err_login": @"Hãy đăng nhập lại Tailscale.",
@@ -350,13 +364,6 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
     return [Utils addressAndPortToAddressPortString:NineDLinkListenIP port:port];
 }
 
-+ (BOOL)isTunnelAddress:(NSString *)addressPort {
-    if (addressPort.length == 0 || ![self isProxyRunning]) {
-        return NO;
-    }
-    return [[Utils addressPortStringToAddress:addressPort] isEqualToString:NineDLinkListenIP];
-}
-
 + (BOOL)isLoopbackAddress:(NSString *)addressPort {
     if (addressPort.length == 0) {
         return NO;
@@ -427,7 +434,8 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
     });
     [[NSUserDefaults standardUserDefaults] setBool:YES forKey:NineDLinkEnabledKey];
     if ([self chosenPcId] != nil) {
-        // Discovery waits a little for the proxy from now on instead of showing "offline"
+        // From now on discovery waits a little for the proxy (DiscoveryWorker
+        // tryTunnelAfterOpening) instead of showing the PC as offline
         NineDLinkSetProxyState(NO, YES, nil, 0, nil);
     }
     dispatch_async(NineDLinkQueue(), ^{
@@ -510,6 +518,8 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     [defaults setObject:pcId forKey:NineDLinkPcIdKey];
     [defaults setObject:(name.length > 0 ? name : @"PC") forKey:NineDLinkPcNameKey];
+    // At once: the proxy still open to the PC chosen before must not pass for this one
+    NineDLinkSetProxyState(NO, YES, nil, 0, nil);
     dispatch_async(NineDLinkQueue(), ^{
         [NineDLink openProxyOnQueue];
     });
@@ -577,6 +587,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
         return;
     }
     NSString *error = nil;
+    BOOL loggedOut = NO;
     NSString *state = NinelinkState();
     if ([state isEqualToString:@"Running"]) {
         misses++;
@@ -600,6 +611,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
     }
     else if ([state isEqualToString:@"NeedsLogin"] || [state isEqualToString:@"NeedsMachineAuth"]) {
         error = [self text:@"err_login"];
+        loggedOut = [state isEqualToString:@"NeedsLogin"] && attempt + 1 >= NINED_LINK_LOGIN_TRIES;
     }
     else {
         error = [self text:@"err_timeout"];
@@ -608,8 +620,9 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
         }
     }
 
-    if (attempt + 1 >= NINED_LINK_OPEN_RETRIES || misses >= NINED_LINK_OPEN_MISSES) {
-        sLastFailure = [NSProcessInfo processInfo].systemUptime;
+    if (loggedOut || attempt + 1 >= NINED_LINK_OPEN_RETRIES || misses >= NINED_LINK_OPEN_MISSES) {
+        // 0 after a missing login: the screen's poll may open it right after the login
+        sLastFailure = loggedOut ? 0 : [NSProcessInfo processInfo].systemUptime;
         NineDLinkSetProxyState(NO, NO, nil, 0, error);
         return;
     }
@@ -619,13 +632,20 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
 }
 
 // Queue only. Opens the proxy again when it should be open but is not (it failed a while
-// ago, or one of its sockets died). Called by the screen's poll and on network changes.
+// ago, or one of its sockets died) or when the PC got another Tailscale address (every dial
+// to the old one is refused). Called by the screen's poll and on network changes.
 + (void)healProxyOnQueue:(BOOL)now {
     if (!sNodeWanted || [self chosenPcId] == nil || [self isProxyOpening]) {
         return;
     }
     if ([self isProxyRunning]) {
-        if (NinelinkProxyAlive()) {
+        NSString *address = [self chosenPcAddressOnQueue];
+        os_unfair_lock_lock(&sLock);
+        NSString *peer = sProxyPeer;
+        os_unfair_lock_unlock(&sLock);
+        // No address (a slow status call) is no reason to cut a proxy that may be in use
+        BOOL moved = address != nil && peer != nil && ![address isEqualToString:peer];
+        if (!moved && NinelinkProxyAlive()) {
             return;
         }
     }
@@ -763,6 +783,35 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
         NSString *json = peer != nil ? NinelinkPathInfo(peer) : nil; // blocks up to ~3 s
         dispatch_async(dispatch_get_main_queue(), ^{
             reply(json);
+        });
+    });
+}
+
+// Not on the serial queue: the request goes through the proxy, which has its own Go threads.
+// Plain serverinfo is enough to know which PC answers; whether it is paired is in the saved
+// PC (kept up to date by discovery).
++ (void)checkPc:(void (^)(NineDLinkPcCheck))reply {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NineDLinkPcCheck result = NineDLinkPcNoAnswer;
+        NSString *address = [NineDLink tunnelAddress];
+        if (address != nil) {
+            HttpManager *hMan = [[HttpManager alloc] initWithAddress:address httpsPort:0 serverCert:nil useTrueUid:NO];
+            ServerInfoResponse *response = [[ServerInfoResponse alloc] init];
+            [hMan executeRequestSynchronously:[HttpRequest requestForResponse:response
+                                                               withUrlRequest:[hMan newHttpServerInfoRequest:true]]];
+            NSString *uuid = [response isStatusOk] ? [[response getStringTag:TAG_UNIQUE_ID] trim] : nil;
+            if (uuid.length > 0) {
+                result = NineDLinkPcNotPaired;
+                for (TemporaryHost *host in [[[DataManager alloc] init] getHosts]) {
+                    if ([uuid isEqualToString:host.uuid] && host.pairState == PairStatePaired) {
+                        result = NineDLinkPcReady;
+                        break;
+                    }
+                }
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            reply(result);
         });
     });
 }

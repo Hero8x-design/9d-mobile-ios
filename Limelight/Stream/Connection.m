@@ -456,8 +456,9 @@ void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t
 #if TARGET_OS_IOS && defined(NINED_LINK)
     // 9D Remote "Play away from home": through the tunnel (loopback proxy into the tailnet, MTU 1280)
     // always stream as remote with 1024-byte packets, like a VPN (common-c's AUTO would
-    // call 127.0.0.1 local and use 1392-byte packets that do not fit the tunnel)
-    nineLinkTunnel = [NineDLink isTunnelAddress:config.host];
+    // call 127.0.0.1 local and use 1392-byte packets that do not fit the tunnel).
+    // A loopback host can only be the tunnel, also while it is being opened again.
+    nineLinkTunnel = [NineDLink isLoopbackAddress:config.host];
     if (nineLinkTunnel) {
         Log(LOG_I, @"9D away: streaming through the tunnel (remote mode, 1024-byte packets)");
     }

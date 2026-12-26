@@ -65,8 +65,9 @@ FOUNDATION_EXPORT NSString *NineDText(NSString *key);
 // YES on an iPad (or the iPad simulator). Safe on any thread.
 FOUNDATION_EXPORT BOOL NineDIsPad(void);
 
-// Help page opened by the "Help" / "Connection Help" buttons (same as Android nd_url_help)
-#define NINED_URL_HELP @"https://ninedragons.online/"
+// Help page opened by the "Help" / "Connection Help" buttons: the app's own guide and FAQ,
+// not the game's home page (which also sells the game currency)
+#define NINED_URL_HELP @"https://ninedragons.online/9d-remote"
 
 // Revisions of the default layout (saved positions equal to an older default are
 // recognised as never moved by hand)
