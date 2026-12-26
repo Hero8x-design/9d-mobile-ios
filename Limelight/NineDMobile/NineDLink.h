@@ -42,6 +42,15 @@ typedef NS_ENUM(NSInteger, NineDLinkPcCheck) {
     NineDLinkPcReady,       // a PC paired with this app answered
 };
 
+// One PC of the account's list (see NineDLink pcsFromPeersJson:)
+@interface NineDLinkPc : NSObject
+@property (nonatomic, copy) NSString *pcId;     // Tailscale's stable node id
+@property (nonatomic, copy) NSString *name;
+@property (nonatomic) BOOL windows;             // NO = Tailscale does not know its system yet
+@property (nonatomic) BOOL online;
+@property (nonatomic) BOOL expired;
+@end
+
 // One status snapshot (see NineDLink fetchStatus:)
 @interface NineDLinkStatus : NSObject
 // ipn state (NoState, NeedsLogin, NeedsMachineAuth, Stopped, Starting, Running) or
@@ -69,6 +78,11 @@ typedef NS_ENUM(NSInteger, NineDLinkPcCheck) {
 + (unsigned short)basePort;
 // YES when port and the ports derived from it can be used
 + (BOOL)isValidBasePort:(NSInteger)port;
+// The PCs of a peers list (NineDLinkStatus peersJson) that can be chosen, online ones first:
+// only Windows (the game and the 9D launcher run nowhere else; an empty system name is kept,
+// Tailscale may not know it yet), and not devices of people this account only shares
+// something with
++ (NSArray<NineDLinkPc *> *)pcsFromPeersJson:(nullable NSString *)peersJson;
 // "9d-remote-<model>-<4 random characters>": this device's name in the Tailscale account
 + (NSString *)hostname;
 
@@ -99,7 +113,8 @@ typedef NS_ENUM(NSInteger, NineDLinkPcCheck) {
 // deletes the node's local state and forgets the chosen PC. The error says when Tailscale
 // could not be told; the local state is deleted in any case.
 + (void)logoutWithResult:(nullable NineDLinkResult)result;
-// Remembers this PC and opens the proxy to it
+// Remembers this PC and opens the proxy to it. Also done by itself while the feature is on, no
+// PC is chosen and the account has exactly one PC (startAutoChooseOnQueue in NineDLink.m)
 + (void)choosePcWithId:(NSString *)pcId name:(NSString *)name;
 // Another Sunshine HTTP port; the proxy is opened again on it
 + (void)setBasePort:(unsigned short)port;

@@ -5,6 +5,10 @@
 //  9D Remote screen "Play away from home" (see NineDLinkViewController.h).
 //  Plain UIKit with Auto Layout, one column in a scroll view (like NineDAboutViewController).
 //
+//  Before the login the steps and the notice about the data Tailscale receives come first,
+//  above the switch and the login button. Once logged in the switch, the status and the PC
+//  list come first and the steps and the notice move below them (arrangeForLogin:).
+//
 //  The login URL is shown only here, only while a login is needed, and is never logged or
 //  stored. iOS has no FLAG_SECURE, so the link and its QR code are hidden while the app is
 //  inactive (app switcher snapshot) and while the screen is captured (screen recording,
@@ -54,18 +58,19 @@ static BOOL NineDBool(id value) {
     return [value respondsToSelector:@selector(boolValue)] && [value boolValue];
 }
 
-// One PC of the list
-@interface NineDLinkPc : NSObject
-@property (nonatomic, copy) NSString *pcId;
-@property (nonatomic, copy) NSString *name;
-@property (nonatomic) BOOL online;
-@property (nonatomic) BOOL expired;
-@end
-
-@implementation NineDLinkPc
+@interface NineDLinkViewController () <UIAdaptivePresentationControllerDelegate>
 @end
 
 @implementation NineDLinkViewController {
+    UIScrollView *_scrollView;
+    UIStackView *_stack;
+    UIStackView *_introBox;          // what it is, the steps
+    UIStackView *_dataBox;           // what Tailscale receives
+    UIView *_switchRow;
+    UIStackView *_pcBox;             // title, list and connection of the PC
+    UILabel *_pcTitle;
+    BOOL _loggedInLayout;            // the PC list is on top (see arrangeForLogin:)
+
     UISwitch *_switch;
     UILabel *_statusLabel;
     UILabel *_loginTitle;
@@ -122,6 +127,8 @@ static BOOL NineDBool(id value) {
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
     nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     nav.modalPresentationStyle = NineDIsPad() ? UIModalPresentationFormSheet : UIModalPresentationOverFullScreen;
+    // Swiping the iPad form sheet down asks the same question as the Close button
+    nav.presentationController.delegate = vc;
     [presenter presentViewController:nav animated:YES completion:nil];
 }
 
@@ -255,8 +262,56 @@ static BOOL NineDBool(id value) {
 
 - (void)closeTapped {
     [self.view endEditing:YES]; // applies a port being typed
+    if ([self isPcMissing]) {
+        [self askBeforeClosing];
+        return;
+    }
+    [self closeNow];
+}
+
+- (void)closeNow {
     [self stopTimers];
-    [self dismissViewControllerAnimated:YES completion:nil];
+    // From the presenter: closes this screen even while an alert above it is still going away
+    [self.navigationController.presentingViewController dismissViewControllerAnimated:YES completion:nil];
+}
+
+// Logged in and turned on, but it cannot work yet
+- (BOOL)isPcMissing {
+    return [self isLoggedIn] && [NineDLink chosenPcId] == nil;
+}
+
+- (void)askBeforeClosing {
+    UIViewController *top = self.navigationController ?: self;
+    if (top.presentedViewController != nil) {
+        return; // already asked
+    }
+    NSString *message = NLText(@"no_pc_message");
+    if (_pcs.count == 0) {
+        message = [NSString stringWithFormat:@"%@\n\n%@", message, NLText(@"peers_none")];
+    }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:NLText(@"no_pc_title")
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    __weak NineDLinkViewController *weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:NLText(@"no_pc_close") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [weakSelf closeNow];
+    }]];
+    UIAlertAction *choose = [UIAlertAction actionWithTitle:NLText(@"no_pc_choose") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        NineDLinkViewController *strongSelf = weakSelf;
+        if (strongSelf == nil) {
+            return;
+        }
+        [strongSelf.navigationController popToViewController:strongSelf animated:YES]; // from the log
+        [strongSelf scrollToTop]; // the list is there once logged in
+    }];
+    [alert addAction:choose];
+    alert.preferredAction = choose;
+    [top presentViewController:alert animated:YES completion:nil];
+}
+
+// The form sheet was swiped down while modalInPresentation (no PC chosen) kept it open
+- (void)presentationControllerDidAttemptToDismiss:(UIPresentationController *)presentationController {
+    [self closeTapped];
 }
 
 // ---- polling ----
@@ -418,6 +473,63 @@ static BOOL NineDBool(id value) {
     if (![NineDLink isProxyRunning]) {
         _pathLabel.hidden = YES;
     }
+
+    self.navigationController.modalInPresentation = [self isPcMissing];
+
+    // While a stored login is resumed or the network is away the order stays as it is
+    if (loggedIn) {
+        [self arrangeForLogin:YES];
+    }
+    else if (!on || [_state isEqualToString:@"NeedsLogin"] || [_state isEqualToString:@"NeedsMachineAuth"]) {
+        [self arrangeForLogin:NO];
+    }
+}
+
+// Logged in: the PC list right under the switch and the status, the steps and the data notice
+// below the account. Otherwise: the steps and the data notice above the switch and the login
+// button.
+- (void)arrangeForLogin:(BOOL)loggedIn {
+    if (loggedIn == _loggedInLayout) {
+        return;
+    }
+    _loggedInLayout = loggedIn;
+    _pcTitle.text = NLText(loggedIn ? @"pc_title" : @"step_pc");
+    [_stack removeArrangedSubview:_introBox];
+    [_stack removeArrangedSubview:_dataBox];
+    NSUInteger index = loggedIn ? [_stack.arrangedSubviews indexOfObject:_logoutButton] + 1 : 0;
+    [_stack insertArrangedSubview:_introBox atIndex:index];
+    [_stack insertArrangedSubview:_dataBox atIndex:index + 1];
+    [self setSectionSpacing];
+
+    if (self.view.window == nil) {
+        return; // not on the screen yet: starts at the top anyway
+    }
+    if (loggedIn) {
+        [self scrollToTop];
+    }
+    else {
+        // Just turned off or logged out: keep the switch, its status and the login button in
+        // view, with the notice right above them
+        [self.view layoutIfNeeded];
+        CGRect rect = CGRectUnion([_switchRow convertRect:_switchRow.bounds toView:_scrollView],
+                                  [_statusLabel convertRect:_statusLabel.bounds toView:_scrollView]);
+        if (!_loginButton.hidden) {
+            rect = CGRectUnion(rect, [_loginButton convertRect:_loginButton.bounds toView:_scrollView]);
+        }
+        [_scrollView scrollRectToVisible:CGRectInset(rect, 0, -NINED_LINK_MARGIN) animated:NO];
+    }
+}
+
+- (void)scrollToTop {
+    [self.view layoutIfNeeded];
+    [_scrollView setContentOffset:CGPointMake(0, -_scrollView.adjustedContentInset.top) animated:NO];
+}
+
+// Again after every move: a stack view may forget the spacing of a view taken out
+- (void)setSectionSpacing {
+    for (UIView *v in @[_introBox, _statusLabel, _pcBox, _logoutButton]) {
+        [_stack setCustomSpacing:20 afterView:v];
+    }
 }
 
 - (NSString *)statusTextReady:(BOOL *)ready {
@@ -508,45 +620,8 @@ static BOOL NineDBool(id value) {
     return s;
 }
 
-// PCs that can be chosen: only Windows (the game and the 9D launcher run nowhere else; an
-// empty system name is kept, Tailscale may not know it yet), and not devices of people
-// this account only shares something with
-- (NSArray<NineDLinkPc *> *)pcsFrom:(NSString *)peersJson {
-    NSMutableArray<NineDLinkPc *> *pcs = [NSMutableArray array];
-    NSArray *peers = NineDJson(peersJson);
-    if (![peers isKindOfClass:[NSArray class]]) {
-        return pcs;
-    }
-    for (NSDictionary *p in peers) {
-        if (![p isKindOfClass:[NSDictionary class]] || NineDBool(p[@"sharee"])) {
-            continue;
-        }
-        NSString *os = NineDString(p[@"os"]).lowercaseString;
-        if (os.length > 0 && ![os isEqualToString:@"windows"]) {
-            continue;
-        }
-        NineDLinkPc *pc = [[NineDLinkPc alloc] init];
-        pc.pcId = NineDString(p[@"id"]);
-        if (pc.pcId.length == 0) {
-            continue;
-        }
-        NSString *name = NineDString(p[@"hostName"]);
-        pc.name = name.length > 0 ? name : @"PC";
-        pc.online = NineDBool(p[@"online"]);
-        pc.expired = NineDBool(p[@"expired"]);
-        [pcs addObject:pc];
-    }
-    [pcs sortUsingComparator:^NSComparisonResult(NineDLinkPc *a, NineDLinkPc *b) {
-        if (a.online != b.online) {
-            return a.online ? NSOrderedAscending : NSOrderedDescending;
-        }
-        return [a.name localizedCaseInsensitiveCompare:b.name];
-    }];
-    return pcs;
-}
-
 - (void)showPeers:(NSString *)peersJson {
-    NSArray<NineDLinkPc *> *pcs = [self isLoggedIn] ? [self pcsFrom:peersJson] : @[];
+    NSArray<NineDLinkPc *> *pcs = [self isLoggedIn] ? [NineDLink pcsFromPeersJson:peersJson] : @[];
     NSString *chosen = [NineDLink chosenPcId];
     NSMutableString *key = [NSMutableString stringWithString:chosen ?: @"-"];
     for (NineDLinkPc *pc in pcs) {
@@ -812,32 +887,32 @@ static BOOL NineDBool(id value) {
 
 - (void)buildUi {
     UIScrollView *scrollView = [[UIScrollView alloc] init];
+    _scrollView = scrollView;
     scrollView.translatesAutoresizingMaskIntoConstraints = NO;
     scrollView.alwaysBounceVertical = YES;
     scrollView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     [self.view addSubview:scrollView];
 
-    UIStackView *stack = [[UIStackView alloc] init];
+    UIStackView *stack = [self columnWithSpacing:10];
+    _stack = stack;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
-    stack.axis = UILayoutConstraintAxisVertical;
-    stack.alignment = UIStackViewAlignmentFill;
-    stack.spacing = 10;
     [scrollView addSubview:stack];
 
     UIColor *normal = [UIColor labelColor];
     UIColor *dim = [UIColor secondaryLabelColor];
 
-    [stack addArrangedSubview:[self labelWithText:NLText(@"intro") size:15 color:normal]];
-    [stack addArrangedSubview:[self labelWithText:NLText(@"steps") size:15 color:normal]];
-    UILabel *pairFirst = [self labelWithText:NLText(@"pair_first") size:13 color:dim];
-    [stack addArrangedSubview:pairFirst];
-    [stack setCustomSpacing:20 afterView:pairFirst];
+    _introBox = [self columnWithSpacing:10];
+    [_introBox addArrangedSubview:[self labelWithText:NLText(@"intro") size:15 color:normal]];
+    [_introBox addArrangedSubview:[self labelWithText:NLText(@"steps") size:15 color:normal]];
+    [_introBox addArrangedSubview:[self labelWithText:NLText(@"pair_first") size:13 color:dim]];
+    [stack addArrangedSubview:_introBox];
 
     // What Tailscale receives, right above the switch and the login button that start it
-    UILabel *dataNotice = [self labelWithText:NLText(@"data_notice") size:14 color:normal];
-    [stack addArrangedSubview:dataNotice];
-    [stack setCustomSpacing:0 afterView:dataNotice];
-    [stack addArrangedSubview:[self linkWithTitle:NLText(@"ts_privacy") action:@selector(privacyTapped)]];
+    // until the login is done, then below the PC list and the account
+    _dataBox = [self columnWithSpacing:0];
+    [_dataBox addArrangedSubview:[self labelWithText:NLText(@"data_notice") size:14 color:normal]];
+    [_dataBox addArrangedSubview:[self linkWithTitle:NLText(@"ts_privacy") action:@selector(privacyTapped)]];
+    [stack addArrangedSubview:_dataBox];
 
     // On / off
     UIStackView *row = [[UIStackView alloc] init];
@@ -853,10 +928,10 @@ static BOOL NineDBool(id value) {
     [_switch setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [_switch addTarget:self action:@selector(switchChanged) forControlEvents:UIControlEventValueChanged];
     [row addArrangedSubview:_switch];
+    _switchRow = row;
     [stack addArrangedSubview:row];
     _statusLabel = [self labelWithText:@"" size:16 color:normal];
     [stack addArrangedSubview:_statusLabel];
-    [stack setCustomSpacing:20 afterView:_statusLabel];
 
     // Step 2: login
     _loginTitle = [self titleWithText:NLText(@"step_login")];
@@ -895,25 +970,27 @@ static BOOL NineDBool(id value) {
     _capturedLabel.hidden = YES;
     [stack addArrangedSubview:_capturedLabel];
 
+    // Step 3: the PC
+    _pcBox = [self columnWithSpacing:10];
+    _pcTitle = [self titleWithText:NLText(@"step_pc")];
+    [_pcBox addArrangedSubview:_pcTitle];
+    _peersEmptyLabel = [self labelWithText:@"" size:14 color:dim];
+    [_pcBox addArrangedSubview:_peersEmptyLabel];
+    _peersBox = [self columnWithSpacing:8];
+    [_pcBox addArrangedSubview:_peersBox];
+    _pathLabel = [self labelWithText:@"" size:14 color:dim];
+    _pathLabel.hidden = YES;
+    [_pcBox addArrangedSubview:_pathLabel];
+    [stack addArrangedSubview:_pcBox];
+
+    // Below the list, so that it does not push the list off a small screen
     _accountLabel = [self labelWithText:@"" size:15 color:normal];
     _accountLabel.hidden = YES;
     [stack addArrangedSubview:_accountLabel];
     _logoutButton = [self buttonWithTitle:NLText(@"logout") action:@selector(logoutTapped)];
     _logoutButton.hidden = YES;
     [stack addArrangedSubview:_logoutButton];
-
-    // Step 3: the PC
-    UILabel *peersTitle = [self titleWithText:NLText(@"step_pc")];
-    [stack addArrangedSubview:peersTitle];
-    _peersEmptyLabel = [self labelWithText:@"" size:14 color:dim];
-    [stack addArrangedSubview:_peersEmptyLabel];
-    _peersBox = [[UIStackView alloc] init];
-    _peersBox.axis = UILayoutConstraintAxisVertical;
-    _peersBox.spacing = 8;
-    [stack addArrangedSubview:_peersBox];
-    _pathLabel = [self labelWithText:@"" size:14 color:dim];
-    _pathLabel.hidden = YES;
-    [stack addArrangedSubview:_pathLabel];
+    [self setSectionSpacing];
 
     // Tailscale is somebody else's service
     [stack addArrangedSubview:[self separator]];
@@ -976,6 +1053,14 @@ static BOOL NineDBool(id value) {
         [stack.widthAnchor constraintLessThanOrEqualToConstant:NINED_LINK_MAX_WIDTH],
         preferredWidth,
     ]];
+}
+
+- (UIStackView *)columnWithSpacing:(CGFloat)spacing {
+    UIStackView *column = [[UIStackView alloc] init];
+    column.axis = UILayoutConstraintAxisVertical;
+    column.alignment = UIStackViewAlignmentFill;
+    column.spacing = spacing;
+    return column;
 }
 
 - (UILabel *)labelWithText:(NSString *)text size:(CGFloat)size color:(UIColor *)color {

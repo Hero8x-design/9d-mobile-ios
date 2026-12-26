@@ -45,6 +45,17 @@ static const int NINED_LINK_LOGIN_TRIES = 5;
 // The screen's status poll tries again this long after a failed attempt
 static const NSTimeInterval NINED_LINK_RETRY_AFTER = 10.0;
 
+// No PC chosen yet: the device list is read once a second and must be the same this many
+// times in a row (5 seconds) before its only PC is chosen, so an incomplete first list or a
+// second PC that is just being added does not lead to a wrong choice
+static const int NINED_LINK_AUTO_STABLE = 6;
+// Given up after this many reads; the next launch, return to the foreground, network change or
+// status poll of the screen starts again
+static const int NINED_LINK_AUTO_TRIES = 60;
+
+@implementation NineDLinkPc
+@end
+
 @implementation NineDLinkStatus
 @end
 
@@ -62,6 +73,10 @@ static NSUInteger sProxyGeneration; // bumped on every proxy change, cancels sta
 static NSTimeInterval sLastFailure; // uptime of the last failed attempt, 0 = none
 static nw_path_monitor_t sPathMonitor;
 static NSString *sDefaultIfName;
+static NSUInteger sAutoGeneration;  // bumped on every start / stop, cancels stale steps
+static BOOL sAutoActive;            // looking for the account's only PC
+static NSString *sAutoList;         // the device list read last, nil = none
+static int sAutoSame;               // reads in a row with that list
 static NSUInteger sNetGeneration;
 static BOOL sFirstPathUpdate;
 
@@ -98,7 +113,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsEnglish(void) {
     return @{
         @"title": @"Play away from home",
         @"intro": @"Play on your own PC at home while you are on mobile data or another Wi-Fi. At home you do not need this: the app always uses your own Wi-Fi first.",
-        @"steps": @"1. On the PC: install the official Tailscale app and log in. Leave the PC on.\n2. Here: turn this on and log in to Tailscale with the same account.\n3. Choose your PC in the list below. Then go back and start the game as usual.",
+        @"steps": @"1. On the PC: install the official Tailscale app and log in. Leave the PC on.\n2. Here: turn on \"Play away from home\" and log in to Tailscale with the same account.\n3. Choose your PC in the list (if the account has only one Windows PC, the app chooses it). Then go back and start the game as usual.",
         @"pair_first": @"The PC must already be paired with 9D Remote. Do that once at home, on the same Wi-Fi: \"Scan QR\" on the PC list.",
         @"switch": @"Play away from home",
         @"st_off": @"Off. While it is off, nothing is sent to Tailscale.",
@@ -132,6 +147,11 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsEnglish(void) {
         @"close": @"Close",
         @"ok": @"OK",
         @"step_pc": @"Step 3: choose your PC",
+        @"pc_title": @"Choose your PC",
+        @"no_pc_title": @"No PC chosen yet",
+        @"no_pc_message": @"\"Play away from home\" will not work until you choose your PC.",
+        @"no_pc_choose": @"Choose PC",
+        @"no_pc_close": @"Close anyway",
         @"peers_login_first": @"Your PCs are listed here after you log in.",
         @"peers_none": @"No Windows PC found in this Tailscale account. Install the Tailscale app on the PC and log in there with the same account.",
         @"online": @"online",
@@ -163,7 +183,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
     return @{
         @"title": @"Chơi ngoài nhà",
         @"intro": @"Chơi trên PC ở nhà của bạn khi đang dùng 4G/5G hoặc Wi-Fi khác. Ở nhà thì không cần: app luôn dùng Wi-Fi nhà trước.",
-        @"steps": @"1. Trên PC: cài app Tailscale chính thức và đăng nhập. Để PC mở.\n2. Ở đây: bật công tắc bên dưới và đăng nhập Tailscale bằng cùng tài khoản.\n3. Chọn PC của bạn trong danh sách bên dưới. Sau đó quay lại và vào game như bình thường.",
+        @"steps": @"1. Trên PC: cài app Tailscale chính thức và đăng nhập. Để PC mở.\n2. Ở đây: bật \"Chơi ngoài nhà\" và đăng nhập Tailscale bằng cùng tài khoản.\n3. Chọn PC của bạn trong danh sách (tài khoản chỉ có một PC Windows thì app tự chọn). Sau đó quay lại và vào game như bình thường.",
         @"pair_first": @"PC phải được ghép với 9D Remote từ trước. Chỉ cần ghép một lần ở nhà, cùng Wi-Fi: nút \"Quét QR\" ở danh sách PC.",
         @"switch": @"Chơi ngoài nhà",
         @"st_off": @"Đang tắt. Khi tắt, app không gửi gì tới Tailscale.",
@@ -197,6 +217,11 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
         @"close": @"Đóng",
         @"ok": @"OK",
         @"step_pc": @"Bước 3: chọn PC của bạn",
+        @"pc_title": @"Chọn PC của bạn",
+        @"no_pc_title": @"Chưa chọn PC",
+        @"no_pc_message": @"\"Chơi ngoài nhà\" chưa dùng được cho tới khi bạn chọn PC.",
+        @"no_pc_choose": @"Chọn PC",
+        @"no_pc_close": @"Vẫn đóng",
         @"peers_login_first": @"Đăng nhập xong, PC của bạn sẽ hiện ở đây.",
         @"peers_none": @"Không thấy PC Windows nào trong tài khoản Tailscale này. Hãy cài app Tailscale trên PC và đăng nhập cùng tài khoản.",
         @"online": @"trực tuyến",
@@ -230,6 +255,8 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
 + (void)openProxyOnQueue;
 + (void)openProxyStepOnQueue:(NSUInteger)generation attempt:(int)attempt misses:(int)misses;
 + (void)closeProxyOnQueue:(BOOL)reopening;
++ (void)startAutoChooseOnQueue:(BOOL)restart;
++ (void)autoChooseStepOnQueue:(NSUInteger)generation attempt:(int)attempt;
 + (void)startPathMonitorOnQueue;
 + (void)stopPathMonitorOnQueue;
 @end
@@ -445,6 +472,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
             [NineDLink startPathMonitorOnQueue];
         }
         [NineDLink openProxyOnQueue]; // only clears the state when the node did not start
+        [NineDLink startAutoChooseOnQueue:YES];
         NineDLinkPost(result, error);
     });
 }
@@ -469,6 +497,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
     [self closeProxyOnQueue:NO];
     NinelinkStop();
     sNodeWanted = NO;
+    [self startAutoChooseOnQueue:YES]; // not wanted any more: only stops it
     [self stopPathMonitorOnQueue];
 }
 
@@ -656,6 +685,121 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
     [self openProxyOnQueue];
 }
 
+// ---- the only PC of the account is chosen by itself ----
+
+static NSArray *NineDLinkPeerArray(NSString *peersJson) {
+    NSData *data = [peersJson dataUsingEncoding:NSUTF8StringEncoding];
+    NSArray *peers = data != nil ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    return [peers isKindOfClass:[NSArray class]] ? peers : @[];
+}
+
+static NSString *NineDLinkPeerString(NSDictionary *peer, NSString *key) {
+    id value = peer[key];
+    return [value isKindOfClass:[NSString class]] ? value : @"";
+}
+
+static BOOL NineDLinkPeerBool(NSDictionary *peer, NSString *key) {
+    id value = peer[key];
+    return [value respondsToSelector:@selector(boolValue)] && [value boolValue];
+}
+
++ (NSArray<NineDLinkPc *> *)pcsFromPeersJson:(NSString *)peersJson {
+    NSMutableArray<NineDLinkPc *> *pcs = [NSMutableArray array];
+    for (NSDictionary *p in NineDLinkPeerArray(peersJson)) {
+        if (![p isKindOfClass:[NSDictionary class]] || NineDLinkPeerBool(p, @"sharee")) {
+            continue;
+        }
+        NSString *os = NineDLinkPeerString(p, @"os").lowercaseString;
+        if (os.length > 0 && ![os isEqualToString:@"windows"]) {
+            continue;
+        }
+        NineDLinkPc *pc = [[NineDLinkPc alloc] init];
+        pc.pcId = NineDLinkPeerString(p, @"id");
+        if (pc.pcId.length == 0) {
+            continue;
+        }
+        NSString *name = NineDLinkPeerString(p, @"hostName");
+        pc.name = name.length > 0 ? name : @"PC";
+        pc.windows = os.length > 0;
+        pc.online = NineDLinkPeerBool(p, @"online");
+        pc.expired = NineDLinkPeerBool(p, @"expired");
+        [pcs addObject:pc];
+    }
+    [pcs sortUsingComparator:^NSComparisonResult(NineDLinkPc *a, NineDLinkPc *b) {
+        if (a.online != b.online) {
+            return a.online ? NSOrderedAscending : NSOrderedDescending;
+        }
+        return [a.name localizedCaseInsensitiveCompare:b.name];
+    }];
+    return pcs;
+}
+
+// Queue only. Starts looking for the account's only PC when the feature is on and no PC is
+// chosen. restart: begins counting again (or stops, when there is nothing to look for).
++ (void)startAutoChooseOnQueue:(BOOL)restart {
+    if (sAutoActive && !restart) {
+        return;
+    }
+    sAutoGeneration++;
+    sAutoList = nil;
+    sAutoSame = 0;
+    sAutoActive = sNodeWanted && [self isEnabled] && [self chosenPcId] == nil;
+    if (sAutoActive) {
+        [self autoChooseStepOnQueue:sAutoGeneration attempt:0];
+    }
+}
+
+// Queue only. One read of the device list; reschedules itself once a second.
++ (void)autoChooseStepOnQueue:(NSUInteger)generation attempt:(int)attempt {
+    if (generation != sAutoGeneration) {
+        return;
+    }
+    if (!sNodeWanted || ![self isEnabled] || [self chosenPcId] != nil || attempt >= NINED_LINK_AUTO_TRIES) {
+        sAutoActive = NO;
+        return;
+    }
+    NSString *state = NinelinkState();
+    if ([state isEqualToString:@"Running"]) {
+        NSString *json = NinelinkPeers();
+        // Every device counts here, not only the PCs: the whole list must have settled
+        NSMutableString *list = [NSMutableString string];
+        for (NSDictionary *p in NineDLinkPeerArray(json)) {
+            if ([p isKindOfClass:[NSDictionary class]]) {
+                [list appendFormat:@"%@ %@\n", NineDLinkPeerString(p, @"id"), NineDLinkPeerString(p, @"os")];
+            }
+        }
+        sAutoSame = [list isEqualToString:sAutoList] ? sAutoSame + 1 : 1;
+        sAutoList = list;
+        NSArray<NineDLinkPc *> *pcs = [self pcsFromPeersJson:json];
+        NineDLinkPc *pc = pcs.count == 1 ? pcs[0] : nil;
+        // One that Tailscale does not know as Windows, or whose login expired, is left to
+        // the player
+        if (sAutoSame >= NINED_LINK_AUTO_STABLE && pc.windows && !pc.expired) {
+            sAutoActive = NO;
+            // On the main thread, like a tap, the switch and the log out: checked again
+            // there, so none of them is ever overridden
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if ([NineDLink isEnabled] && [NineDLink chosenPcId] == nil) {
+                    Log(LOG_I, @"9D away: the only PC of the account was chosen");
+                    [NineDLink choosePcWithId:pc.pcId name:pc.name];
+                }
+            });
+            return;
+        }
+    }
+    else {
+        sAutoList = nil;
+        sAutoSame = 0;
+        if ([state isEqualToString:@"NeedsLogin"] && attempt + 1 >= NINED_LINK_LOGIN_TRIES) {
+            sAutoActive = NO; // the screen's poll starts it again after the login
+            return;
+        }
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)NSEC_PER_SEC), NineDLinkQueue(), ^{
+        [NineDLink autoChooseStepOnQueue:generation attempt:attempt + 1];
+    });
+}
+
 // ---- return to the foreground ----
 
 + (void)handleWillEnterForeground {
@@ -692,6 +836,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
         // StreamFrameViewController applicationDidEnterBackground), so reopening the
         // proxy cuts nothing in use. Its listening sockets may be dead without saying so.
         [NineDLink openProxyOnQueue];
+        [NineDLink startAutoChooseOnQueue:YES];
     });
 }
 
@@ -740,6 +885,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
             if (generation == sNetGeneration && sNodeWanted) {
                 NinelinkRebind();
                 [NineDLink healProxyOnQueue:YES];
+                [NineDLink startAutoChooseOnQueue:NO];
             }
         });
     });
@@ -768,6 +914,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
         status.peersJson = (running ? NinelinkPeers() : nil) ?: @"[]";
         if (running) {
             [NineDLink healProxyOnQueue:NO];
+            [NineDLink startAutoChooseOnQueue:NO];
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             reply(status);

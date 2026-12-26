@@ -79,6 +79,11 @@ Behaviour of the app:
 - On: `start` at every launch; the proxy to the chosen PC (stable node `id` from
   `peers()`, resolved to its current IPv4) is opened again at launch, on every
   return to the foreground and after network changes.
+- No PC chosen yet, but logged in: when the account has exactly one Windows PC and the
+  device list has not changed for 5 seconds, that PC is chosen like with a tap (launch,
+  return to the foreground, network change or screen open). A choice of the player is
+  never replaced; with two or more candidates the player chooses. Closing the screen
+  without a PC asks first.
 - LAN first: the proxy address is polled last, only for a PC already saved with
   its uuid. Never used for pairing. While the proxy is being opened (launch, return
   to the foreground) discovery waits up to 10 s for it before calling the PC offline.
