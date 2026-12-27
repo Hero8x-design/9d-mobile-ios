@@ -13,5 +13,8 @@
 - (id) initWithHost:(TemporaryHost*)host;
 - (void) discoverHost;
 - (TemporaryHost*) getHost;
+// Asks one address for its serverinfo (blocking). YES when this PC (same uuid) answered there;
+// the host and its database record are then updated.
+- (BOOL) tryAddress:(NSString*)address;
 
 @end

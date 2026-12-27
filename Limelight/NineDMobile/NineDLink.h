@@ -105,6 +105,11 @@ typedef NS_ENUM(NSInteger, NineDLinkPcMatch) {
 + (nullable NSString *)tunnelAddress;
 // YES for any 127.0.0.0/8 address(:port): on iOS that can only be the proxy, running or not
 + (BOOL)isLoopbackAddress:(nullable NSString *)addressPort;
+// A PC paired with this app answered through the open proxy (DiscoveryWorker): remembers, in
+// memory only, that the Tailscale address behind the proxy is this PC
++ (void)notePairedPcAnswered:(NSString *)uuid;
+// YES when that paired PC was the last one to answer at this Tailscale address (a bare IPv4)
++ (BOOL)pairedPc:(NSString *)uuid answeredAtTailscaleIp:(NSString *)ip;
 // Why the proxy could not be opened (player-readable), or nil
 + (nullable NSString *)lastProxyError;
 // No PC is chosen and the app is still finding out whether it can choose one by itself (about

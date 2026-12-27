@@ -2493,7 +2493,8 @@ static NSMutableSet* hostList;
     [[self activeViewController] presentViewController:confirm animated:YES completion:nil];
 }
 
-// Asks each address of the QR code for serverinfo (off the main thread)
+// Asks each address of the QR code for serverinfo (off the main thread). The code of a PC that is
+// already paired: a short try there, then through "Play away from home" (nothing to pair).
 - (void) nineDQrFindPc:(NineDQrPayload*)payload confirmed:(BOOL)confirmed {
     if (_qrBusy) {
         return;
@@ -2505,10 +2506,12 @@ static NSMutableSet* hostList;
             TemporaryHost* found = nil;
             BOOL isNew = NO;
             NSArray<NSString*>* lanAddresses = [payload lanAddresses];
+            NSArray<TemporaryHost*>* savedPcs = [self->_discMan nineDSavedPcsForCodeHosts:payload.hosts];
+            BOOL throughTunnel = NO;
             // 9D Mobile: retry for up to ~10 s, 1 s apart. The first LAN request fails while
             // iOS is still showing the Local Network permission prompt.
             NSDate* deadline = [NSDate dateWithTimeIntervalSinceNow:10];
-            while (YES) {
+            while (savedPcs.count == 0) {
                 for (NSString* ip in payload.hosts) {
                     // The QR code's Tailscale address (if any) is saved with the PC for play away
                     // from home, its LAN address (if another one answered) for play at home
@@ -2525,6 +2528,15 @@ static NSMutableSet* hostList;
                 }
                 [NSThread sleepForTimeInterval:1];
             }
+            if (found == nil) {
+                if (savedPcs.count == 0) {
+                    // The app was just opened with the code: the tunnel may have answered meanwhile
+                    savedPcs = [self->_discMan nineDSavedPcsForCodeHosts:payload.hosts];
+                }
+                if (savedPcs.count > 0) {
+                    found = [self nineDQrFindSavedPcs:savedPcs payload:payload isNew:&isNew throughTunnel:&throughTunnel];
+                }
+            }
             if (found == nil && lanAddresses.count > 0 && [Utils isLocalNetworkDeniedForAddress:lanAddresses[0]]) {
                 Log(LOG_W, @"9D QR: the Local Network permission is off");
                 dispatch_async(dispatch_get_main_queue(), ^{
@@ -2536,11 +2548,80 @@ static NSMutableSet* hostList;
                 return;
             }
             dispatch_async(dispatch_get_main_queue(), ^{
+                if (throughTunnel) {
+                    // Like a tap on the PC. Without the PIN: never paired through the tunnel
+                    Log(LOG_I, @"9D QR: saved PC found through the away-from-home tunnel");
+                    [self hideLoadingFrame:^{
+                        [self nineDQrOpenPc:found pin:nil];
+                    }];
+                    return;
+                }
+#if defined(NINED_LINK)
+                if (found == nil && savedPcs.count > 0) {
+                    Log(LOG_W, @"9D QR: saved PC not reachable");
+                    self->_qrBusy = NO;
+                    [self hideLoadingFrame:^{
+                        [self nineDShowSavedPcMessage];
+                    }];
+                    return;
+                }
+#endif
                 [self nineDQrFoundPc:found isNew:isNew payload:payload confirmed:confirmed];
             });
         });
     }];
 }
+
+// Blocking. The QR code belongs to these saved PCs (DiscoveryManager nineDSavedPcsForCodeHosts)
+- (TemporaryHost*) nineDQrFindSavedPcs:(NSArray<TemporaryHost*>*)savedPcs
+                               payload:(NineDQrPayload*)payload
+                                 isNew:(BOOL*)isNew
+                         throughTunnel:(BOOL*)throughTunnel {
+    // LAN addresses first, else in the order of the code
+    NSMutableArray<NSString*>* addresses = [NSMutableArray array];
+    NSUInteger lanCount = 0;
+    for (NSString* ip in payload.hosts) {
+        if ([Utils isPrivateLanAddress:ip]) {
+            [addresses insertObject:[payload addressForHost:ip] atIndex:lanCount++];
+        }
+        else {
+            [addresses addObject:[payload addressForHost:ip]];
+        }
+    }
+
+    NSArray<NSString*>* lanAddresses = [payload lanAddresses];
+    NSString* answeredAddress = nil;
+    TemporaryHost* found = [_discMan nineDFindSavedPcs:savedPcs
+                                           atAddresses:addresses
+                                          lanAddresses:lanAddresses
+                                       answeredAddress:&answeredAddress];
+    if (found != nil) {
+        *throughTunnel = YES;
+        return found;
+    }
+    if (answeredAddress == nil) {
+        return nil;
+    }
+    NSString* ip = [Utils addressPortStringToAddress:answeredAddress];
+    return [_discMan nineDFindOrAddHost:answeredAddress
+                       tailscaleAddress:[payload tailscaleAddressForAnsweredHost:ip]
+                           lanAddresses:lanAddresses
+                                  isNew:isNew];
+}
+
+#if defined(NINED_LINK)
+// The scanned PC is already paired but cannot be reached: no new scan helps away from home
+- (void) nineDShowSavedPcMessage {
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:[NineDLink text:@"title"]
+                                                                   message:[NineDLink text:@"qr_paired"]
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:[NineDLink text:@"close"] style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:[NineDLink text:@"qr_paired_open"] style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+        [NineDLinkViewController presentFrom:[self activeViewController]];
+    }]];
+    [[self activeViewController] presentViewController:alert animated:YES completion:nil];
+}
+#endif
 
 - (void) nineDQrFoundPc:(TemporaryHost*)host isNew:(BOOL)isNew payload:(NineDQrPayload*)payload confirmed:(BOOL)confirmed {
     if (host == nil) {

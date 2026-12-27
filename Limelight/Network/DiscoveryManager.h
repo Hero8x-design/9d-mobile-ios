@@ -37,5 +37,19 @@
                      tailscaleAddress:(NSString*)tailscaleAddress
                          lanAddresses:(NSArray<NSString*>*)lanAddresses
                                 isNew:(BOOL*)isNew;
+// 9D Remote: the saved, paired PCs a QR code belongs to, online ones first (more than one only
+// when an old record of a reinstalled PC is still there). codeHosts: the code's IPv4 addresses.
+// A PC matches when one of them is its saved Tailscale address, or the Tailscale address at
+// which it answered through "Play away from home". Never by name or LAN address.
+- (NSArray<TemporaryHost*>*) nineDSavedPcsForCodeHosts:(NSArray<NSString*>*)codeHosts;
+// Blocking. Looks for those PCs: first at the code's addresses (all at once, 2 s when "Play away
+// from home" can be used, else 6 s), then through its tunnel. Returns the PC that answered
+// through the tunnel (online, ready to be opened like with a tap; lanAddresses as above).
+// Else nil, and answeredAddress is the address of the code to go on with as usual, if any.
+// The code's PIN is not passed on: nothing is ever paired through the tunnel.
+- (TemporaryHost*) nineDFindSavedPcs:(NSArray<TemporaryHost*>*)pcs
+                         atAddresses:(NSArray<NSString*>*)addresses
+                        lanAddresses:(NSArray<NSString*>*)lanAddresses
+                     answeredAddress:(NSString**)answeredAddress;
 
 @end

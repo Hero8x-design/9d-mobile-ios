@@ -148,7 +148,7 @@ static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
         @"qr_unsupported": @"This QR code is not supported, please update the app",
         @"qr_confirm": @"Pair with %@ (%@)?",
         @"qr_pair_ok": @"Pair",
-        @"qr_not_found": @"Cannot connect to the PC. The phone and the PC must be on the same Wi-Fi/LAN (not a guest network); check the PC firewall.",
+        @"qr_not_found": @"Cannot connect to the PC. The phone and the PC must be on the same Wi-Fi/LAN (not a guest network); check the PC firewall. The first pairing must be done at home.",
         @"qr_timeout": @"Pairing timed out. Press \"New code\" in the launcher and scan again.",
         @"qr_pairing_auto": @"Pairing automatically with the PC…\n\nKeep the 9D launcher open on the PC.",
         @"qr_expired": @"The QR code has expired, press \"New code\" in the launcher and scan again.",
@@ -160,7 +160,7 @@ static NSDictionary<NSString *, NSString *> *NineDTextsEnglish(void) {
         // The camera is not available while other apps share the screen (iPad windows)
         @"qr_camera_multitask": @"Open 9D Remote full screen to scan the QR code.",
         @"pair_session_busy": @"The PC still has an earlier pairing attempt from this phone (it ends by itself after about 5 minutes). Wait a moment, press \"New code\" in the launcher and scan again.",
-        @"qr_not_found~ipad": @"Cannot connect to the PC. The iPad and the PC must be on the same Wi-Fi/LAN (not a guest network); check the PC firewall.",
+        @"qr_not_found~ipad": @"Cannot connect to the PC. The iPad and the PC must be on the same Wi-Fi/LAN (not a guest network); check the PC firewall. The first pairing must be done at home.",
         @"pair_session_busy~ipad": @"The PC still has an earlier pairing attempt from this iPad (it ends by itself after about 5 minutes). Wait a moment, press \"New code\" in the launcher and scan again.",
 
         // Main screens
@@ -411,7 +411,7 @@ static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
         @"qr_unsupported": @"Mã QR không hỗ trợ, hãy cập nhật app",
         @"qr_confirm": @"Ghép với %@ (%@)?",
         @"qr_pair_ok": @"Ghép",
-        @"qr_not_found": @"Không kết nối được PC. Điện thoại và PC phải chung Wi-Fi/mạng LAN (không dùng mạng khách); kiểm tra tường lửa.",
+        @"qr_not_found": @"Không kết nối được PC. Điện thoại và PC phải chung Wi-Fi/mạng LAN (không dùng mạng khách); kiểm tra tường lửa. Lần ghép đầu tiên phải làm ở nhà.",
         @"qr_timeout": @"Hết thời gian ghép. Bấm \"Tạo mã mới\" trên launcher rồi quét lại.",
         @"qr_pairing_auto": @"Đang ghép tự động với PC…\n\nGiữ launcher 9D mở trên PC.",
         @"qr_expired": @"Mã QR đã hết hạn, bấm \"Tạo mã mới\" trên launcher rồi quét lại.",
@@ -423,7 +423,7 @@ static NSDictionary<NSString *, NSString *> *NineDTextsVietnamese(void) {
         // Camera không dùng được khi app khác cùng chia màn hình (cửa sổ trên iPad)
         @"qr_camera_multitask": @"Mở 9D Remote toàn màn hình để quét mã QR.",
         @"pair_session_busy": @"PC vẫn còn lượt ghép trước của điện thoại này (tự hết sau khoảng 5 phút). Đợi một lát, bấm \"Tạo mã mới\" trên launcher rồi quét lại.",
-        @"qr_not_found~ipad": @"Không kết nối được PC. iPad và PC phải chung Wi-Fi/mạng LAN (không dùng mạng khách); kiểm tra tường lửa.",
+        @"qr_not_found~ipad": @"Không kết nối được PC. iPad và PC phải chung Wi-Fi/mạng LAN (không dùng mạng khách); kiểm tra tường lửa. Lần ghép đầu tiên phải làm ở nhà.",
         @"pair_session_busy~ipad": @"PC vẫn còn lượt ghép trước của iPad này (tự hết sau khoảng 5 phút). Đợi một lát, bấm \"Tạo mã mới\" trên launcher rồi quét lại.",
 
         // Màn hình chính

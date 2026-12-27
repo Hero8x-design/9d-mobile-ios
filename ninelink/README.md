@@ -104,7 +104,19 @@ Behaviour of the app:
 - LAN address of a PC: Sunshine reports only the address a request arrived on, so an
   answer over Tailscale or the proxy never tells one. It comes from an answer on the LAN
   or from the QR code (first private address, saved when the PC answered on its Tailscale
-  address). Scanning the QR code again repairs a PC saved without one.
+  address or, for a PC already paired, through the proxy). Scanning the QR code again
+  repairs a PC saved without one or with an old one (new DHCP address), also away from home.
+- QR code of a PC that is already paired (a 100.64/10 address of the code is the PC's saved
+  Tailscale address, or the one where it answered through the proxy since the app started;
+  never by name or LAN address): the code's own addresses are asked for 2 s, all at once, then
+  the proxy. If the PC (same uuid) answers there it is opened like with a tap; the PIN is not
+  used. The code's LAN address is saved only if the PC also says it is paired, which Sunshine
+  does only over HTTPS (pinned certificate). A forged code can therefore not add, pair or
+  replace a PC; at most the saved LAN address is wrong until the next answer on the LAN or
+  the next scan, and the PC's other addresses are still polled. If the PC answers nowhere
+  (6 s for the code's addresses when the proxy cannot be used), a message says that it is
+  already paired, with a button to this screen. Any other code works as before: LAN or the
+  Tailscale app, up to about 10 s, and the first pairing must be done at home.
 - Offline PC, in its menu: a PC saved without a LAN address says so and asks for a new
   scan of the QR code, whether this feature is on or not. Else "iOS does not let 9D
   Remote reach your PC" with a button to Settings when a Network.framework connection

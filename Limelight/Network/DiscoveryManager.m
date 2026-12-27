@@ -13,11 +13,23 @@
 #import "DataManager.h"
 #import "DiscoveryWorker.h"
 #import "ServerInfoResponse.h"
+#if TARGET_OS_IOS && defined(NINED_LINK)
+#import "NineDLink.h"
+#endif
 
 #include <Limelight.h>
 #include <arpa/inet.h>
 #include <sys/socket.h>
 #include <netdb.h>
+
+// 9D Remote: QR code of a saved PC (nineDFindSavedPcs). How long the code's own addresses are
+// asked before the "Play away from home" tunnel, and when there is no tunnel to ask
+static const NSTimeInterval NINED_SAVED_PC_LAN_FIRST = 2.0;
+static const NSTimeInterval NINED_SAVED_PC_LAN_ONLY = 6.0;
+#if TARGET_OS_IOS && defined(NINED_LINK)
+// Longest wait for a tunnel that is still being opened; no new request starts after it
+static const NSTimeInterval NINED_SAVED_PC_TUNNEL_WAIT = 10.0;
+#endif
 
 @implementation DiscoveryManager {
     NSMutableArray* _hostQueue;
@@ -246,15 +258,7 @@
     // mistaken for this PC (discovery compares the uuid), and the first real answer on the LAN
     // replaces it (ServerInfoResponse populateHost).
     if (lanAddresses.count > 0 && ![Utils isPrivateLanAddress:hostAddress]) {
-        NSString* lanAddress = lanAddresses.firstObject;
-        NSString* oldIp = oldLocalAddress != nil ? [Utils addressPortStringToAddress:oldLocalAddress] : nil;
-        for (NSString* candidate in lanAddresses) {
-            if (oldIp != nil && [[Utils addressPortStringToAddress:candidate] isEqualToString:oldIp]) {
-                lanAddress = candidate;
-                break;
-            }
-        }
-        host.localAddress = lanAddress;
+        host.localAddress = [self nineDLanAddressOfCode:lanAddresses savedAddress:oldLocalAddress];
     }
 
     DataManager* dataManager = [[DataManager alloc] init];
@@ -278,6 +282,189 @@
     }
     return existingHost;
 }
+
+// The LAN address to keep for a PC: the saved one if the code still lists it, else the code's first
+- (NSString*) nineDLanAddressOfCode:(NSArray<NSString*>*)lanAddresses savedAddress:(NSString*)savedAddress {
+    NSString* savedIp = savedAddress != nil ? [Utils addressPortStringToAddress:savedAddress] : nil;
+    for (NSString* candidate in lanAddresses) {
+        if (savedIp != nil && [[Utils addressPortStringToAddress:candidate] isEqualToString:savedIp]) {
+            return candidate;
+        }
+    }
+    return lanAddresses.firstObject;
+}
+
+- (NSArray<TemporaryHost*>*) nineDSavedPcsForCodeHosts:(NSArray<NSString*>*)codeHosts {
+    NSMutableSet<NSString*>* codeIps = [NSMutableSet set];
+    for (NSString* ip in codeHosts) {
+        if ([Utils isTailscaleAddress:ip]) {
+            [codeIps addObject:ip];
+        }
+    }
+    NSMutableArray<TemporaryHost*>* online = [NSMutableArray array];
+    NSMutableArray<TemporaryHost*>* others = [NSMutableArray array];
+    if (codeIps.count == 0) {
+        return online;
+    }
+    @synchronized (_hostQueue) {
+        for (TemporaryHost* host in _hostQueue) {
+            if (host.pairState != PairStatePaired || host.uuid.length == 0) {
+                continue;
+            }
+            BOOL match = NO;
+            for (NSString* saved in @[host.externalAddress ?: @"", host.address ?: @"", host.localAddress ?: @""]) {
+                if ([Utils isTailscaleAddress:saved] && [codeIps containsObject:[Utils addressPortStringToAddress:saved]]) {
+                    match = YES;
+                }
+            }
+#if TARGET_OS_IOS && defined(NINED_LINK)
+            for (NSString* ip in codeIps) {
+                if ([NineDLink pairedPc:host.uuid answeredAtTailscaleIp:ip]) {
+                    match = YES;
+                }
+            }
+#endif
+            if (match) {
+                [(host.state == StateOnline ? online : others) addObject:host];
+            }
+        }
+    }
+    [online addObjectsFromArray:others];
+    return online;
+}
+
+- (TemporaryHost*) nineDFindSavedPcs:(NSArray<TemporaryHost*>*)pcs
+                         atAddresses:(NSArray<NSString*>*)addresses
+                        lanAddresses:(NSArray<NSString*>*)lanAddresses
+                     answeredAddress:(NSString**)answeredAddress {
+    *answeredAddress = nil;
+    BOOL useTunnel = NO;
+#if TARGET_OS_IOS && defined(NINED_LINK)
+    useTunnel = [NineDLink isEnabled] && ([NineDLink chosenPcId] != nil || [NineDLink isChoosingPc]);
+#endif
+
+    // The code's own addresses, all at the same time: at home the LAN answers at once
+    NSTimeInterval start = [NSProcessInfo processInfo].systemUptime;
+    NSTimeInterval limit = start + (useTunnel ? NINED_SAVED_PC_LAN_FIRST : NINED_SAVED_PC_LAN_ONLY);
+    NSMutableDictionary<NSString*, NSString*>* answers = [NSMutableDictionary dictionary]; // address -> uuid
+    for (NSString* address in addresses) {
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
+            while (YES) {
+                ServerInfoResponse* response = [self getServerInfoResponseForAddress:address];
+                NSString* uuid = [response isStatusOk] ? [[response getStringTag:TAG_UNIQUE_ID] trim] : nil;
+                if (uuid.length > 0) {
+                    @synchronized (answers) {
+                        answers[address] = uuid;
+                    }
+                    return;
+                }
+                // Refused at once (network just changing): again a second later
+                if ([NSProcessInfo processInfo].systemUptime + 1 >= limit) {
+                    return;
+                }
+                [NSThread sleepForTimeInterval:1];
+            }
+        });
+    }
+    // The first address in the given order where one of the PCs answered, nil if none;
+    // another machine: the first address where a PC with another uuid answered
+    NSString* (^answered)(BOOL) = ^NSString*(BOOL anotherMachine) {
+        @synchronized (answers) {
+            for (NSString* address in addresses) {
+                NSString* uuid = answers[address];
+                if (uuid == nil) {
+                    continue;
+                }
+                BOOL ours = NO;
+                for (TemporaryHost* pc in pcs) {
+                    ours = ours || [uuid isEqualToString:pc.uuid];
+                }
+                if (ours != anotherMachine) {
+                    return address;
+                }
+            }
+        }
+        return nil;
+    };
+    while (YES) {
+        NSTimeInterval now = [NSProcessInfo processInfo].systemUptime;
+        BOOL all;
+        @synchronized (answers) {
+            all = answers.count >= addresses.count;
+        }
+        NSString* address = answered(NO);
+        // An answer over the Tailscale app gives the LAN one second to answer too
+        if (address != nil && (all || now >= start + 1 || [Utils isPrivateLanAddress:address])) {
+            *answeredAddress = address;
+            return nil;
+        }
+        if (all || now >= limit) {
+            break;
+        }
+        [NSThread sleepForTimeInterval:0.05];
+    }
+
+#if TARGET_OS_IOS && defined(NINED_LINK)
+    if (useTunnel) {
+        // Their discovery workers must not call them offline meanwhile
+        for (TemporaryHost* pc in pcs) {
+            [self pauseDiscoveryForHost:pc];
+        }
+        TemporaryHost* found = [self nineDAskTunnelForPcs:pcs];
+        // The tunnel ends at the player's own Tailscale PC, and Sunshine says "paired" only over
+        // HTTPS (pinned certificate): this is the real PC. An answer on the tunnel never tells the
+        // LAN address, and the saved one may be out of date (DHCP): keep the code's, by the same
+        // rule as in nineDFindOrAddHost
+        if (found.pairState == PairStatePaired && lanAddresses.count > 0) {
+            NSString* lanAddress = [self nineDLanAddressOfCode:lanAddresses savedAddress:found.localAddress];
+            if (![lanAddress isEqualToString:found.localAddress]) {
+                found.localAddress = lanAddress;
+                [[[DataManager alloc] init] updateHost:found];
+            }
+        }
+        for (TemporaryHost* pc in pcs) {
+            [self resumeDiscoveryForHost:pc];
+        }
+        if (found != nil) {
+            return found;
+        }
+    }
+#endif
+
+    // Late answer of the PC, or another one at the code's address (the PC's streaming software was
+    // installed again and has a new uuid): the usual way, which asks before it pairs
+    *answeredAddress = answered(NO) ?: answered(YES);
+    return nil;
+}
+
+#if TARGET_OS_IOS && defined(NINED_LINK)
+// Which of these PCs answers through the "Play away from home" tunnel (the uuid is compared)
+- (TemporaryHost*) nineDAskTunnelForPcs:(NSArray<TemporaryHost*>*)pcs {
+    NSTimeInterval deadline = [NSProcessInfo processInfo].systemUptime + NINED_SAVED_PC_TUNNEL_WAIT;
+    NSString* tunnel = [NineDLink tunnelAddress];
+    while (tunnel == nil && ([NineDLink isProxyOpening] || [NineDLink isChoosingPc]) &&
+           [NSProcessInfo processInfo].systemUptime < deadline) {
+        [NSThread sleepForTimeInterval:0.2];
+        tunnel = [NineDLink tunnelAddress];
+    }
+    if (tunnel == nil) {
+        return nil;
+    }
+    // The first request through a new tunnel also sets up the path to the PC and may time out
+    for (int i = 0; i < 3; i++) {
+        for (TemporaryHost* pc in pcs) {
+            if ([[[DiscoveryWorker alloc] initWithHost:pc] tryAddress:tunnel]) {
+                pc.state = StateOnline;
+                return pc;
+            }
+            if ([NSProcessInfo processInfo].systemUptime >= deadline) {
+                return nil;
+            }
+        }
+    }
+    return nil;
+}
+#endif
 
 - (void) resetDiscoveryState {
     // Allow us to rediscover hosts that were already found before

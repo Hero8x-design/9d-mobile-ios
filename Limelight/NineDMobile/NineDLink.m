@@ -67,6 +67,8 @@ static NSString *sProxyPeer;        // Tailscale IPv4 of the PC
 static unsigned short sProxyPort;
 static NSString *sProxyError;
 static BOOL sChoosingPc;            // see isChoosingPc
+static NSString *sAnsweredPeer;     // see notePairedPcAnswered
+static NSString *sAnsweredUuid;
 
 // ---- touched only on the serial queue ----
 static BOOL sNodeWanted;            // turned on and not turned off since
@@ -203,6 +205,9 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsEnglish(void) {
         @"logs_note": @"Kept only in memory on this device, never sent.",
         @"build": @"Tailscale client %@",
         @"pair_blocked": @"This PC is not paired yet, and \"Play away from home\" cannot pair a PC. Pair it at home, on the same Wi-Fi as the PC.",
+        // The QR code of a PC that is already paired was scanned, but the PC cannot be reached
+        @"qr_paired": @"This PC is already paired with 9D Remote, but it does not answer now.\n\nAway from home you do not need to scan again: open \"Play away from home\", turn it on, wait for \"Ready\", then tap the PC in the list.\n\nAt home: check that the PC is on and on the same Wi-Fi.",
+        @"qr_paired_open": @"Open \"Play away from home\"",
         @"err_not_found": @"This PC is no longer in your Tailscale account.",
         @"err_timeout": @"Tailscale does not answer. Check the internet connection.",
         @"err_login": @"Log in to Tailscale again.",
@@ -298,6 +303,9 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
         @"logs_note": @"Chỉ nằm trong bộ nhớ của máy này, không gửi đi đâu.",
         @"build": @"Bản Tailscale trong app: %@",
         @"pair_blocked": @"PC này chưa được ghép, và \"Chơi ngoài nhà\" không ghép được PC. Hãy ghép ở nhà, cùng Wi-Fi với PC.",
+        // Quét mã QR của PC đã ghép rồi nhưng không nối được tới PC
+        @"qr_paired": @"PC này đã được ghép với 9D Remote rồi, nhưng hiện không trả lời.\n\nKhi ở ngoài thì không cần quét lại: hãy mở \"Chơi ngoài nhà\", bật lên, chờ hiện \"Đã sẵn sàng\" rồi bấm vào PC trong danh sách.\n\nKhi ở nhà: kiểm tra PC đang mở và cùng Wi-Fi.",
+        @"qr_paired_open": @"Mở \"Chơi ngoài nhà\"",
         @"err_not_found": @"PC này không còn trong tài khoản Tailscale của bạn.",
         @"err_timeout": @"Tailscale không trả lời. Hãy kiểm tra mạng.",
         @"err_login": @"Hãy đăng nhập lại Tailscale.",
@@ -457,6 +465,24 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
     return [[Utils addressPortStringToAddress:addressPort] hasPrefix:@"127."];
 }
 
++ (void)notePairedPcAnswered:(NSString *)uuid {
+    NSString *copy = [uuid copy];
+    os_unfair_lock_lock(&sLock);
+    if (sProxyRunning && sProxyPeer != nil && copy.length > 0) {
+        sAnsweredPeer = sProxyPeer;
+        sAnsweredUuid = copy;
+    }
+    os_unfair_lock_unlock(&sLock);
+}
+
++ (BOOL)pairedPc:(NSString *)uuid answeredAtTailscaleIp:(NSString *)ip {
+    os_unfair_lock_lock(&sLock);
+    NSString *peer = sAnsweredPeer;
+    NSString *peerUuid = sAnsweredUuid;
+    os_unfair_lock_unlock(&sLock);
+    return peer != nil && [peer isEqualToString:ip] && [peerUuid isEqualToString:uuid];
+}
+
 + (BOOL)isChoosingPc {
     os_unfair_lock_lock(&sLock);
     BOOL choosing = sChoosingPc;
@@ -581,6 +607,10 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
     [defaults setBool:NO forKey:NineDLinkEnabledKey];
     [defaults removeObjectForKey:NineDLinkPcIdKey];
     [defaults removeObjectForKey:NineDLinkPcNameKey];
+    os_unfair_lock_lock(&sLock);
+    sAnsweredPeer = nil;
+    sAnsweredUuid = nil;
+    os_unfair_lock_unlock(&sLock);
     dispatch_async(NineDLinkQueue(), ^{
         NSURL *dir = [NineDLink stateDirURL];
         NSFileManager *fm = [NSFileManager defaultManager];

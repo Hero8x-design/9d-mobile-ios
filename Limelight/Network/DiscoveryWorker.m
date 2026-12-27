@@ -206,6 +206,9 @@ static const int TUNNEL_FIRST_TRIES = 3;
         if ([NineDLink isLoopbackAddress:_host.ipv6Address]) {
             _host.ipv6Address = savedIpv6;
         }
+        if (_host.pairState == PairStatePaired) {
+            [NineDLink notePairedPcAnswered:_host.uuid];
+        }
         Log(LOG_D, @"%@ answered through the away-from-home tunnel", _host.name);
     }
 #endif
