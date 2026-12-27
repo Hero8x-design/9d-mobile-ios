@@ -206,7 +206,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsEnglish(void) {
         @"build": @"Tailscale client %@",
         @"pair_blocked": @"This PC is not paired yet, and \"Play away from home\" cannot pair a PC. Pair it at home, on the same Wi-Fi as the PC.",
         // The QR code of a PC that is already paired was scanned, but the PC cannot be reached
-        @"qr_paired": @"This PC is already paired with 9D Remote, but it does not answer now.\n\nAway from home you do not need to scan again: open \"Play away from home\", turn it on, wait for \"Ready\", then tap the PC in the list.\n\nAt home: check that the PC is on and on the same Wi-Fi.",
+        @"qr_paired": @"This PC is already paired with 9D Remote, but it does not answer now.\n\nAway from home you do not need to scan again: open \"Play away from home\", turn it on, check that this PC is the one chosen there, wait for \"Ready\", then tap the PC in the list.\n\nAt home: check that the PC is on and on the same Wi-Fi.",
         @"qr_paired_open": @"Open \"Play away from home\"",
         @"err_not_found": @"This PC is no longer in your Tailscale account.",
         @"err_timeout": @"Tailscale does not answer. Check the internet connection.",
@@ -304,7 +304,7 @@ static NSDictionary<NSString *, NSString *> *NineDLinkTextsVietnamese(void) {
         @"build": @"Bản Tailscale trong app: %@",
         @"pair_blocked": @"PC này chưa được ghép, và \"Chơi ngoài nhà\" không ghép được PC. Hãy ghép ở nhà, cùng Wi-Fi với PC.",
         // Quét mã QR của PC đã ghép rồi nhưng không nối được tới PC
-        @"qr_paired": @"PC này đã được ghép với 9D Remote rồi, nhưng hiện không trả lời.\n\nKhi ở ngoài thì không cần quét lại: hãy mở \"Chơi ngoài nhà\", bật lên, chờ hiện \"Đã sẵn sàng\" rồi bấm vào PC trong danh sách.\n\nKhi ở nhà: kiểm tra PC đang mở và cùng Wi-Fi.",
+        @"qr_paired": @"PC này đã được ghép với 9D Remote rồi, nhưng hiện không trả lời.\n\nKhi ở ngoài thì không cần quét lại: hãy mở \"Chơi ngoài nhà\", bật lên, kiểm tra đã chọn đúng PC này, chờ hiện \"Đã sẵn sàng\" rồi bấm vào PC trong danh sách.\n\nKhi ở nhà: kiểm tra PC đang mở và cùng Wi-Fi.",
         @"qr_paired_open": @"Mở \"Chơi ngoài nhà\"",
         @"err_not_found": @"PC này không còn trong tài khoản Tailscale của bạn.",
         @"err_timeout": @"Tailscale không trả lời. Hãy kiểm tra mạng.",
